@@ -22,6 +22,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     if (chosen === 'ollama') body.ai_review = body.ai_review ? '1' : '';
+    if (chosen === 'ollama' || translator === 'ollama') body.ollama_start = body.ollama_start ? '1' : '';
     if (body.forget_key) body.deepl_key = '';
     else if (!body.deepl_key?.trim()) delete body.deepl_key; // the one there is stays
     delete body.forget_key;
@@ -117,6 +118,12 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               <p className="text-muted text-xs">{tr`Ela fica em deepl.com, na sua conta, em “API Keys”. É guardada só no banco de dados deste computador.`}</p>
               {data.deepl_key && <label className="flex gap-2"><input type="checkbox" name="forget_key" value="1" /><span>{tr`Apagar a chave guardada`}</span></label>}
             </>
+          )}
+          {(chosen === 'ollama' || translator === 'ollama') && (
+            <label className="flex gap-2">
+              <input type="checkbox" name="ollama_start" value="1" defaultChecked={data.ollama_start === '1'} />
+              <span>{tr`Abrir o Ollama junto com o Cotejo`}<span className="block text-muted text-xs">{tr`Sem janela, e só se ele ainda não estiver aberto. O que o Cotejo abre se fecha com ele.`}</span></span>
+            </label>
           )}
           <label className="block">
             <span className="label">{tr`E-mail enviado ao OpenAlex (opcional)`}</span>

@@ -313,6 +313,8 @@ export const EN: Record<string, string> = {
   '{0} (não instalado)': '{0} (not installed)',
   '(também lê imagens)': '(also reads images)',
   'Como aparece em “ollama list”': 'As it appears in “ollama list”',
+  'Abrir o Ollama junto com o Cotejo': 'Open Ollama with Cotejo',
+  'Sem janela, e só se ele ainda não estiver aberto. O que o Cotejo abre se fecha com ele.': 'With no window, and only if it is not open yet. The one Cotejo opens is closed with it.',
   'O Ollama não respondeu. Abra o Ollama para eu listar os modelos.': 'Ollama did not answer. Open Ollama to have the models listed.',
   'Revisar as citações com a IA': 'Review the citations with AI',
   'Ela lê todas as notas em segundo plano, sem saber o que o programa leu, e o Leitor mostra as diferenças. Leva cerca de 1 hora a cada 1.000 notas. Nenhuma citação muda sem você aceitar.': 'It reads all the notes in the background, without knowing what the program read, and the Reader shows the differences. It takes about 1 hour for every 1,000 notes. No citation changes unless you accept it.',

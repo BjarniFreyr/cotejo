@@ -18,7 +18,7 @@ from app.services import ai_reader, ai_review, pdf, translation
 from app.services.citations.identify import zotero_index
 from app.services.citations.references import IBID_RE
 from app.services.documents import resolve_document
-from app.services.llm_provider import AIError, AIUnavailable, ai_enabled, ask_json, get_settings, installed_models
+from app.services.llm_provider import AIError, AIUnavailable, ai_enabled, ask_json, get_settings, installed_models, wake
 from app.services.pages import load_pages
 
 log = logging.getLogger(__name__)
@@ -114,6 +114,9 @@ def _read(job: Dict[str, Any]) -> None:
 def _work_through_queue() -> None:
     global _problem, _thread
     failures = 0
+    with db_session() as conn:
+        cfg = get_settings(conn)
+    wake(cfg)  # here and not at each note: one the user closes meanwhile stays closed
     while job := _next():
         while translation.resting() and not _stopping.wait(1):
             pass

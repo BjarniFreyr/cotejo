@@ -175,6 +175,7 @@ ENGLISH: Dict[str, str] = {
 
     # AI
     "O endereço do Ollama precisa ser deste computador (http://127.0.0.1:porta).": "The Ollama address must be on this computer (http://127.0.0.1:port).",
+    "Não encontrei o Ollama neste computador. Instale-o, ou desmarque a opção de abri-lo com o Cotejo.": "Ollama was not found on this computer. Install it, or untick the option to open it with Cotejo.",
     "o Ollama respondeu {}: {}": "Ollama answered {}: {}",
     "Aguardando o modelo…": "Waiting for the model…",
     "O Ollama não está em execução neste endereço.": "Ollama is not running at this address.",

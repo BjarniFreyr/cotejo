@@ -766,6 +766,8 @@ export interface Settings {
   llm_provider: string;
   llm_model: string;
   ollama_base_url: string;
+  /** `1` when Ollama is opened with the program. */
+  ollama_start: string;
   /** `1` when the model also reads the notes. */
   ai_review: string;
   /** What translates in the Reader: `none`, `ollama` or `deepl`. */

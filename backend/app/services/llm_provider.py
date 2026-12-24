@@ -8,18 +8,21 @@ generator like `_ollama` and register it in PROVIDERS, and a function like `_oll
 import asyncio
 import json
 import sqlite3
+import threading
 import time
 from typing import Any, AsyncIterator, Callable, Dict, List, Sequence
 from urllib.parse import urlparse
 
 import httpx
 from app.language import say
+from app.services import ollama
 
 DEFAULTS = {
     "language": "",  # empty until the interface is first opened: see `language.begin`
     "llm_provider": "none",
     "llm_model": "",
     "ollama_base_url": "http://127.0.0.1:11434",
+    "ollama_start": "",  # "1": Ollama is opened with the program, when the AI or the translator uses it
     "ai_review": "",  # "1": the model also reads the notes of every work, to check the citations
     "translator": "none",  # what translates a passage in the Reader, "ollama" or "deepl": see `translation.py`
     "translator_model": "translategemma:12b",
@@ -48,12 +51,25 @@ def check_ollama_url(raw: str) -> str:
     return f"http://{url.hostname}:{url.port or 11434}"
 
 
+def wake(cfg: Dict[str, str]) -> bool:
+    """Opens Ollama and waits for it, if the user wants that and something uses it. Says whether it is open; False when it is not for us to open."""
+    if cfg["ollama_start"] != "1" or not (cfg["translator"] == "ollama" or cfg["llm_provider"] == "ollama" and ai_enabled(cfg)):
+        return False
+    return ollama.open_at(check_ollama_url(cfg["ollama_base_url"]))
+
+
+def wake_apart(cfg: Dict[str, str]) -> None:
+    """The same, without waiting."""
+    threading.Thread(target=wake, args=(cfg,), name="ollama", daemon=True).start()
+
+
 async def _ollama(cfg: Dict[str, str], system: str, user: str) -> AsyncIterator[str]:
     body = {
         "model": cfg["llm_model"],
         "stream": True,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
+    await asyncio.to_thread(wake, cfg)
     async with httpx.AsyncClient(timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=5)) as client:
         async with client.stream("POST", f"{check_ollama_url(cfg['ollama_base_url'])}/api/chat", json=body) as resp:
             if resp.status_code != 200:
@@ -149,6 +165,7 @@ def _ollama_json(cfg: Dict[str, str], messages: Sequence[Dict[str, Any]], schema
 
 def ask_text(cfg: Dict[str, str], model: str, prompt: str, longest: int) -> str:
     """One answer as text, of at most `longest` tokens, from a model that may not be the one of the AI, and with the AI off."""
+    wake(cfg)
     return _ask_ollama(cfg, {
         "model": model, "messages": [{"role": "user", "content": prompt}], "keep_alive": "15m",
         "options": {"temperature": 0, "num_ctx": 8192, "num_predict": longest},

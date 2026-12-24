@@ -161,6 +161,7 @@ cd frontend; bun run lang                             # every text of the interf
 ### AI and streaming
 
 - AI is off by default and every feature must work without it. `llm_provider` is the only module that calls a model (`stream_llm` for text, `ask_json` for an answer in a schema, `ask_text` for the translator); the only provider is a local Ollama. Adding one that sends text out of this computer is the user's decision.
+- `services/ollama.py` opens Ollama with the program (setting `ollama_start`) and closes only the one it opened, with the processes of the models, also when the window of the server is closed. It is opened by `llm_provider.wake`, which waits until it answers: when the program opens, when the settings are saved, when the queue of the AI starts, and when the user asks for a translation or a comment. Not at each note, so that one the user closes stays closed.
 - SSE events are `data: {json}` with `type` = `step | heartbeat | text_delta | done | error`. Don't hold a DB connection open while the model writes: open one `db_session()` to read and another to save.
 
 - The review of citations by AI (setting `ai_review`) has three parts. `ai_reader.py`: what is asked about one note, and what is believed of the answer (names, titles and years that are not in the note are dropped). `ai_review.py`: `compare` puts that beside the engine's citations and gives opinions, `agrees | fix | reject | add`, kept in `ai_opinions`. `ai_queue.py`: the thread that works through `notes.ai_read = 0`.

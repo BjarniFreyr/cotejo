@@ -7,9 +7,9 @@ from pydantic import BaseModel, Field
 from app import language
 from app.db import db_session
 from app.security import MAX_PDF_BYTES
-from app.services import ai_queue
+from app.services import ai_queue, ollama
 from app.services.ingestor import harvest_from_openalex, ingest_bibtex_entries, ingest_uploaded_pdf
-from app.services.llm_provider import DEFAULTS, check_ollama_url, get_settings
+from app.services.llm_provider import DEFAULTS, check_ollama_url, get_settings, wake_apart
 
 router = APIRouter(prefix="/api", tags=["ingest"])
 
@@ -30,6 +30,7 @@ class Settings(BaseModel):
     llm_provider: Optional[Literal["none", "ollama"]] = None
     llm_model: Optional[str] = None
     ollama_base_url: Optional[str] = None
+    ollama_start: Optional[Literal["", "1"]] = None
     ai_review: Optional[Literal["", "1"]] = None
     translator: Optional[Literal["none", "ollama", "deepl"]] = None
     translator_model: Optional[str] = None
@@ -96,6 +97,8 @@ def save_settings(req: Settings) -> Dict[str, str]:
     try:
         if changes.get("ollama_base_url"):
             changes["ollama_base_url"] = check_ollama_url(changes["ollama_base_url"])
+        if changes.get("ollama_start") and not ollama.command():
+            raise ValueError("Não encontrei o Ollama neste computador. Instale-o, ou desmarque a opção de abri-lo com o Cotejo.")
         if (folder := changes.get("zotero_dir", "").strip()) and not (Path(folder) / "zotero.sqlite").is_file():
             raise ValueError("Não há um zotero.sqlite na pasta de dados do Zotero que você informou.")
         if (folder := changes.get("zotero_attachments", "").strip()) and not Path(folder).is_dir():
@@ -107,5 +110,6 @@ def save_settings(req: Settings) -> Dict[str, str]:
             conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", (key, changes[key].strip()))
         saved = get_settings(conn)
         language.load(conn)
+    wake_apart(saved)
     ai_queue.start()
     return _shown(saved)
