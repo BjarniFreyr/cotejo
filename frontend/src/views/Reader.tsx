@@ -1,4 +1,4 @@
-import { CSSProperties, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { CodePicker } from '../codes/CodePicker';
@@ -18,6 +18,7 @@ import type { Target } from '../reader/PdfPages';
 import { ProfileFields, howItCites } from '../reader/Profile';
 import { Search } from '../reader/Search';
 import { Trail } from '../reader/Trail';
+import { Translation } from '../reader/Translation';
 import { trailOf } from './Found';
 import { DivisionButtons, Opened, Second } from '../reader/Second';
 import { Direction, Splitter, usePanels } from '../reader/Splitter';
@@ -164,6 +165,10 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const [target, setTarget] = useState<Target | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [selection, setSelection] = useState<Range | null>(null);
+  /** The selection being translated: another one is not, until it is asked for. */
+  const [toTranslate, setTranslating] = useState<Range | null>(null);
+  const translating = selection && toTranslate === selection ? toTranslate : null;
+  const view = useRef<HTMLDivElement>(null);
   const [creating, setCreating] = useState(false);
   /** The note a citation is being written from, when the program read none in it. */
   const [fromNote, setFromNote] = useState<number | null>(null);
@@ -363,6 +368,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     return r;
   }), (r) => { setJoining(null); setPicked(new Set()); if (groups.length === 1 && marked) selectMark(r.changed[0], 'stay', true); });
 
+  const closeTranslation = useCallback(() => setTranslating(null), []);
   const [copied, setCopied] = useState('');
   const copy = (text: () => Promise<string>) => run(async () => {
     await navigator.clipboard.writeText(await text());
@@ -500,6 +506,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     else if (lone && key === 'x') { if (!lone.is_comment) sayComment(lone, true); }
     else if (absent && key === 'a') createMissing();
     else if (absent && key === 'x') dismissMissing();
+    else if (selection && !creating && key === 't') setTranslating(translating ? null : selection);
     else if (selection && !creating && (key === 'h' || key === 'u')) highlight(key === 'h' ? 'highlight' : 'underline');
     else if (selection && !creating && /^[1-8]$/.test(key)) highlight('highlight', Object.keys(HIGHLIGHT_COLORS)[Number(key) - 1]);
     else if (marked && !marked.embedded && /^[1-8]$/.test(key)) changeMark({ color: Object.keys(HIGHLIGHT_COLORS)[Number(key) - 1] });
@@ -661,7 +668,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
             </p>
           )}
           <div className="flex-1 min-h-0 grid" style={halves(division)}>
-          <div className="relative flex flex-col min-h-0 min-w-0">
+          <div ref={view} className="relative flex flex-col min-h-0 min-w-0">
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
               passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
@@ -671,6 +678,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           {!panel && selection && shown && (
             <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-3 py-2 flex items-center gap-2" role="group" aria-label={tr`Trecho marcado`}>
               {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} /><button className="btn btn-primary" disabled={busy} onClick={() => setCoding('selection')}>{tr`Codificar`}</button></>}
+              <button className="btn" aria-pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} title={tr`Traduzir o trecho (tecla T)`}>{tr`Traduzir`}</button>
               <button className="btn" onClick={() => setPanel(true)} title={tr`Sublinhar, copiar com referência, criar citação`}>{tr`Abrir o painel`}</button>
             </div>
           )}
@@ -698,6 +706,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 ) : <p className="text-xs text-muted mb-3">{tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.`}</p>}
                 <div className="flex flex-wrap gap-1.5">
                   <button className="btn" disabled={busy} onClick={() => copyWithReference(selection)} title={tr`Ctrl+C copia só o texto`}>{tr`Copiar com referência`}</button>
+                  <button className="btn" aria-pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} title={tr`Traduzir o trecho (tecla T)`}>{tr`Traduzir`}</button>
                   {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>{tr`Usar como trecho deste destaque`}</button>}
                   <button className="btn" onClick={() => setCreating(true)}>{tr`Nova citação`}</button>
                   {selected && <button className="btn" disabled={busy} onClick={() => correct(() => api.resizeCitation(selected.id, shown.id, ...selection))}>{tr`Usar como trecho desta citação`}</button>}
@@ -786,6 +795,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
         </aside>}
       </div>
       <p role="status" className={copied ? 'fixed bottom-14 left-1/2 -translate-x-1/2 card px-4 py-2 z-20' : 'sr-only'}>{copied}</p>
+      {translating && shown && <Translation key={String(translating)} doc={shown.id} range={translating} view={view} onClose={closeTranslation} />}
       {shown && <Strip doc={shown} citations={onFile} selected={selected} page={page} onGo={jump} />}
 
       {coding && (

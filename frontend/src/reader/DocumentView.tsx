@@ -125,7 +125,7 @@ function Chapter(props: ViewProps) {
   );
 }
 
-interface Layer { start: number; end: number; className?: string; style?: React.CSSProperties; title?: string }
+interface Layer { start: number; end: number; className?: string; style?: React.CSSProperties; title?: string; chosen?: boolean }
 const FORMATS: Record<string, React.CSSProperties> = { i: { fontStyle: 'italic' }, b: { fontWeight: 600 }, sup: { verticalAlign: 'super', fontSize: '0.7em' } };
 
 /** The offset in the text of what is under the pointer, or null. */
@@ -179,7 +179,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
       for (const part of note.parts) add(part, { background: `${COLOURS.note}55` });
     }
     add(found, { background: light ? '#7fd1ff' : '#ffffff', color: '#000' });
-    add(selection, { background: '#7c5cff88' });
+    add(selection, { background: '#7c5cff88' }, { chosen: true });
     return all;
   }, [content, citations, isDoubtful, selected, resizing, hue, note, selection, found, showHighlights, marked, light]);
 
@@ -266,7 +266,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
                 <span key={a}>
                   {label && <span className="text-xs text-muted select-none mx-1 border border-line rounded px-1" title={tr`Começo da página impressa`}>p. {label}</span>}
                   <span className={ends.some(([, start]) => start === a) ? 'relative' : undefined}>
-                    <span data-o={a} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
+                    <span data-o={a} data-chosen={over.some((l) => l.chosen) || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
                     {ends.map(([which, start]) => start === a && <Edge key={which} which={which} hue={hue} held={!!resizing} />)}
                   </span>
                 </span>

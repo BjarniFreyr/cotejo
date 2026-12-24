@@ -768,10 +768,20 @@ export interface Settings {
   ollama_base_url: string;
   /** `1` when the model also reads the notes. */
   ai_review: string;
+  /** What translates in the Reader: `none`, `ollama` or `deepl`. */
+  translator: string;
+  translator_model: string;
+  /** What it translates into; empty, the language of the interface. */
+  translator_target: string;
+  /** Sent when it is typed; what comes is only `1`, when there is one. */
+  deepl_key: string;
   openalex_email: string;
   zotero_dir: string;
   zotero_attachments: string;
 }
+
+/** With one or a few words comes the translation of their sentence too. */
+export interface Translation { text: string; translation: string; sentence: string; source: string; target: string; engine: string }
 
 export type AskKind = 'question' | 'claim' | 'hypothesis';
 

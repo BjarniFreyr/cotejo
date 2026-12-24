@@ -2,7 +2,7 @@ import { tr } from './lang';
 
 import type {
   AgesMap, ApudMap, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, NetworkMap, Note, Outbox, PageContent, People, Place, Reading, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, NetworkMap, Note, Outbox, PageContent, People, Place, Reading, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 async function send(url: string, method: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
@@ -66,6 +66,8 @@ export const api = {
   page: (id: number, page: number) => call<PageContent>(`/api/documents/${id}/pages/${page}`),
   search: (id: number, q: string) => call<BookSearch>(`/api/documents/${id}/search?${query({ q })}`),
   quote: (id: number, start: Place, end: Place) => call<{ text: string; with_reference: string }>(`/api/documents/${id}/quote`, 'POST', { start, end }),
+  /** `source` is the language the user says it is in; empty leaves it to the translator, and null to the program. */
+  translate: (id: number, start: Place, end: Place, source: string | null) => call<Translation>(`/api/documents/${id}/translate`, 'POST', { start, end, source }),
   createHighlight: (document_id: number, body: { start: Place; end: Place; kind: string; color: string; codes?: string[] }) => call<HighlightChange>(`/api/documents/${document_id}/highlights`, 'POST', body),
   updateHighlight: (id: number, body: { kind?: string; color?: string; comment?: string; passage?: { start: Place; end: Place } }) => call<HighlightChange>(`/api/highlights/${id}`, 'PATCH', body),
   deleteHighlight: (id: number) => call<HighlightChange>(`/api/highlights/${id}`, 'DELETE'),

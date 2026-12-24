@@ -9,10 +9,10 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, excerpts, highlights, joining, pdf, search, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, excerpts, highlights, joining, pdf, search, translation, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
-from app.services.llm_provider import get_settings
+from app.services.llm_provider import AIError, get_settings
 from app.services.pages import load_pages, passage_text
 
 router = APIRouter(prefix="/api", tags=["reader"])
@@ -172,15 +172,21 @@ class Stretch(BaseModel):
     end: Place
 
 
+def _pages_of(conn: sqlite3.Connection, doc: sqlite3.Row, at: Stretch, beside: int = 0) -> List[Any]:
+    """The pages of a passage, with those `beside` it when the file was already read."""
+    pages = load_pages(conn, doc["id"], at.start[0] - beside, at.end[0] + beside)
+    if not pages and at.end[0] - at.start[0] <= 5:
+        file = _pdf(conn, doc)
+        pages = _or_refuse(lambda: [pdf.read_one_page(file, n) for n in range(at.start[0], at.end[0] + 1)])
+    return pages
+
+
 @router.post("/documents/{document_id}/quote")
 def quote(document_id: int, req: Stretch) -> Dict[str, str]:
     """A passage ready to be pasted in a text, with its reference."""
     with db_session() as conn:
         doc = _document(conn, document_id)
-        pages = load_pages(conn, document_id, req.start[0], req.end[0])
-        if not pages and req.end[0] - req.start[0] <= 5:
-            file = _pdf(conn, doc)
-            pages = _or_refuse(lambda: [pdf.read_one_page(file, n) for n in range(req.start[0], req.end[0] + 1)])
+        pages = _pages_of(conn, doc, req)
         text = passage_text(pages, req.start, req.end)
         if not text:
             raise HTTPException(status_code=400, detail="O trecho está vazio.")
@@ -188,6 +194,23 @@ def quote(document_id: int, req: Stretch) -> Dict[str, str]:
         printed = f"{first}-{last}" if first != last and first and last and "§" not in first + last else first
         page = excerpts.page_label({"printed_page": printed, "page_num": req.start[0], "in_flow": doc["format"] == "epub"})
         return {"text": text, "with_reference": excerpts.quotation(text, abnt.citation(abnt.records(conn, [doc["work_id"]])[doc["work_id"]], page))}
+
+
+class ToTranslate(Stretch):
+    source: Optional[Literal["", "PT", "EN", "ES", "FR", "DE", "IT"]] = None
+
+
+@router.post("/documents/{document_id}/translate")
+def translate(document_id: int, req: ToTranslate) -> Dict[str, Any]:
+    """A passage in the language of the setting `translator_target`. `source` is the language the user says it is in; empty leaves it to the translator."""
+    with db_session() as conn:
+        cfg = get_settings(conn)
+        pages = _pages_of(conn, _document(conn, document_id), req, beside=1)
+        profile = translation.language_of_work(conn, document_id)
+    try:
+        return translation.translate(cfg, translation.around(pages, tuple(req.start), tuple(req.end), profile), req.source)
+    except (translation.TranslationError, AIError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # --------------------------------------------------------------------------- the user's highlights

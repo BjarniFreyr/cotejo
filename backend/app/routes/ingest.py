@@ -31,6 +31,10 @@ class Settings(BaseModel):
     llm_model: Optional[str] = None
     ollama_base_url: Optional[str] = None
     ai_review: Optional[Literal["", "1"]] = None
+    translator: Optional[Literal["none", "ollama", "deepl"]] = None
+    translator_model: Optional[str] = None
+    translator_target: Optional[Literal["", "PT", "EN", "ES", "FR", "DE", "IT"]] = None
+    deepl_key: Optional[str] = None
     openalex_email: Optional[str] = None
     zotero_dir: Optional[str] = None
     zotero_attachments: Optional[str] = None
@@ -75,10 +79,15 @@ async def ingest_openalex(req: OpenAlexRequest) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail=f"A busca no OpenAlex falhou: {e or type(e).__name__}")
 
 
+def _shown(cfg: Dict[str, str]) -> Dict[str, str]:
+    """The settings as the page gets them: of the key of DeepL, only whether there is one."""
+    return {**cfg, "deepl_key": "1" if cfg["deepl_key"] else ""}
+
+
 @router.get("/settings")
 def read_settings() -> Dict[str, str]:
     with db_session() as conn:
-        return get_settings(conn)
+        return _shown(get_settings(conn))
 
 
 @router.post("/settings")
@@ -99,4 +108,4 @@ def save_settings(req: Settings) -> Dict[str, str]:
         saved = get_settings(conn)
         language.load(conn)
     ai_queue.start()
-    return saved
+    return _shown(saved)

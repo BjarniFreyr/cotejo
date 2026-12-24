@@ -44,6 +44,7 @@ interface Shared extends Bootstrap {
   /** The tree of codes. Call `watchCodes` after changing the codes of a highlight: the other windows are told too. */
   codes: CodeTree | null;
   watchCodes: (state?: CodeTree) => void;
+  openSettings: () => void;
 }
 const SharedContext = createContext<Shared>(null!);
 /** Totals, authors and reading sets, shared by every screen. Call `refresh` after changing any of them. */
@@ -162,7 +163,7 @@ export default function App() {
   const inFocus = focus && data.in_focus?.key === focus.key ? data.in_focus : null;
   const { works, citations } = inFocus ?? data.counts;
   return (
-    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes }}>
+    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, openSettings: () => setDialog('settings') }}>
       {windowed ? <CodesWindow outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
         <header className="flex items-center gap-1 px-4 py-2 border-b border-line">
           <span className="title mr-4 flex items-center gap-2"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>

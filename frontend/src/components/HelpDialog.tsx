@@ -52,6 +52,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['E', tr`Destaca e escolhe um código`],
       ['R', tr`Destaca e aplica o último código usado`],
       ['Ctrl + C', tr`Copia o texto`],
+      ['T', tr`Traduz, com o tradutor escolhido nas configurações, ou fecha a tradução`],
     ],
   },
   {

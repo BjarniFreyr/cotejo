@@ -215,7 +215,7 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
 
   const cover = (range: Range | null | undefined, className: string, style: object, id = '') => {
     if (!content || !range) return null;
-    return piecesOf(range, content).flatMap((part) => boxesOf(content, part)).map((b, i) => <Cover key={`${id}${i}`} box={b} scale={scale} className={className} style={style} />);
+    return piecesOf(range, content).flatMap((part) => boxesOf(content, part)).map((b, i) => <Cover key={`${id}${i}`} box={b} scale={scale} className={className} style={style} chosen={id === 's'} />);
   };
   const edge = (which: 0 | 1) => {
     const part = content && passage ? onPage(passage, content) : null;
@@ -250,9 +250,9 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
   );
 }
 
-function Cover({ box: [x0, y0, x1, y1], scale, className, style }: { box: number[]; scale: number; className: string; style: object }) {
+function Cover({ box: [x0, y0, x1, y1], scale, className, style, chosen }: { box: number[]; scale: number; className: string; style: object; chosen?: boolean }) {
   return (
-    <div className={`absolute pointer-events-none [mix-blend-mode:var(--blend)] ${className}`}
+    <div data-chosen={chosen || undefined} className={`absolute pointer-events-none [mix-blend-mode:var(--blend)] ${className}`}
       style={{ left: x0 * scale - 1, top: y0 * scale, width: (x1 - x0) * scale + 2, height: (y1 - y0) * scale, ...style }} />
   );
 }

@@ -21,6 +21,10 @@ DEFAULTS = {
     "llm_model": "",
     "ollama_base_url": "http://127.0.0.1:11434",
     "ai_review": "",  # "1": the model also reads the notes of every work, to check the citations
+    "translator": "none",  # what translates a passage in the Reader, "ollama" or "deepl": see `translation.py`
+    "translator_model": "translategemma:12b",
+    "translator_target": "",  # "PT", "EN"…; empty, the language of the interface
+    "deepl_key": "",  # never sent to the page: see `routes/ingest.py`
     "openalex_email": "",
     "zotero_dir": "",  # empty: the folders written in Zotero's own preferences
     "zotero_attachments": "",
@@ -120,16 +124,12 @@ class AIUnavailable(AIError):
     """No question would be answered now: the program is closed, or does not have the model."""
 
 
-def _ollama_json(cfg: Dict[str, str], messages: Sequence[Dict[str, Any]], schema: Dict[str, Any]) -> str:
-    body = {
-        "model": cfg["llm_model"], "stream": False, "messages": list(messages), "format": schema, "keep_alive": "10m",
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 3000},
-    }
+def _ask_ollama(cfg: Dict[str, str], body: Dict[str, Any]) -> str:
     try:
         with httpx.Client(timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=5)) as client:
-            resp = client.post(f"{check_ollama_url(cfg['ollama_base_url'])}/api/chat", json=body)
+            resp = client.post(f"{check_ollama_url(cfg['ollama_base_url'])}/api/chat", json={"stream": False, **body})
         if resp.status_code == 404:
-            raise AIUnavailable(f"O Ollama não tem o modelo {cfg['llm_model']}.")
+            raise AIUnavailable(f"O Ollama não tem o modelo {body['model']}.")
         answer = resp.json()
     except httpx.ConnectError as e:
         raise AIUnavailable("O Ollama não está aberto.") from e
@@ -138,6 +138,21 @@ def _ollama_json(cfg: Dict[str, str], messages: Sequence[Dict[str, Any]], schema
     if resp.status_code != 200 or answer.get("error"):
         raise AIError(f"A IA falhou: {answer.get('error') or resp.status_code}")
     return str(answer.get("message", {}).get("content", ""))
+
+
+def _ollama_json(cfg: Dict[str, str], messages: Sequence[Dict[str, Any]], schema: Dict[str, Any]) -> str:
+    return _ask_ollama(cfg, {
+        "model": cfg["llm_model"], "messages": list(messages), "format": schema, "keep_alive": "10m",
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 3000},
+    })
+
+
+def ask_text(cfg: Dict[str, str], model: str, prompt: str, longest: int) -> str:
+    """One answer as text, of at most `longest` tokens, from a model that may not be the one of the AI, and with the AI off."""
+    return _ask_ollama(cfg, {
+        "model": model, "messages": [{"role": "user", "content": prompt}], "keep_alive": "15m",
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": longest},
+    }).strip()
 
 
 JSON_PROVIDERS: Dict[str, Callable[[Dict[str, str], Sequence[Dict[str, Any]], Dict[str, Any]], str]] = {"ollama": _ollama_json}

@@ -2,7 +2,7 @@
 
 What is left is in the database (`notes.ai_read = 0`), so closing the program loses nothing. It runs while the
 setting `ai_review` is on, from the notes with doubtful citations to the others. When the model stops
-answering, it waits for the user, and says why.
+answering, it waits for the user, and says why. It also waits while the user is translating.
 """
 
 import base64
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.db import db_session
-from app.services import ai_reader, ai_review, pdf
+from app.services import ai_reader, ai_review, pdf, translation
 from app.services.citations.identify import zotero_index
 from app.services.citations.references import IBID_RE
 from app.services.documents import resolve_document
@@ -115,6 +115,10 @@ def _work_through_queue() -> None:
     global _problem, _thread
     failures = 0
     while job := _next():
+        while translation.resting() and not _stopping.wait(1):
+            pass
+        if _stopping.is_set():
+            continue  # `_next` ends it
         try:
             _read(job)
             failures = 0
