@@ -13,6 +13,7 @@ import sqlite3
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
+from app.language import say
 from app.services import bridge, held, maps, primary_sources
 from app.services.codebook import above, has_codes, key_of, listed, order, under
 from app.services.codes import CODED, ONLY, codes_in
@@ -115,7 +116,7 @@ def _works(conn: sqlite3.Connection, only: Optional[Set[int]], counted: Set[int]
     else:
         people = bridge._people(sources)
         if nameless := [s for s in sources if not name_tokens(s.name[0])]:
-            people.append({"name": "Sem autor indicado", "sources": nameless})
+            people.append({"name": say("Sem autor indicado"), "sources": nameless})
         rows = [
             _row(f"p{p['name'].lower()}", p["name"], "; ".join(dict.fromkeys(s.name[1] for s in sorted(p["sources"], key=lambda s: s.size, reverse=True))),
                  len({w for s in p["sources"] for w in s.ids}), [i for s in p["sources"] for ids in s.ids.values() for i in ids])
@@ -133,7 +134,7 @@ def _primary(conn: sqlite3.Connection, only: Optional[Set[int]], counted: Set[in
         rows.append(_row(node["key"], node["label"], detail, len(node["works"]), primary_sources.ids_under(node), depth))
         for child in node["children"]:
             if child["level"] in ("fundo", "série", "título"):
-                walk(child, child["level"], depth + 1)
+                walk(child, say(child["level"]), depth + 1)
 
     for node, kind in sorted(found, key=lambda f: (-len(f[0]["works"]), -f[0]["count"], f[0]["label"])):
         walk(node, kind, 0)

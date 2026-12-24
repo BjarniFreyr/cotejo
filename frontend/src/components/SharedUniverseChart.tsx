@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
+import { tr } from '../lang';
 import { DEPTHS, SharedPerson, SharedUniverse, UniverseNode } from '../types';
 import { saveSvg } from '../ui';
 
@@ -19,8 +20,8 @@ const color = (depth: string) => (DEPTHS[depth] ?? DEPTHS.undetermined).color;
 function OnlyList({ name, nodes, onPick }: { name: string; nodes: UniverseNode[]; onPick: (n: UniverseNode) => void }) {
   return (
     <div className="p-3 max-h-[560px] overflow-y-auto">
-      <h3 className="font-semibold text-xs mb-2">Só {name} cita</h3>
-      {!nodes.length && <p className="text-muted text-xs">Ninguém.</p>}
+      <h3 className="font-semibold text-xs mb-2">{tr`Só ${name} cita`}</h3>
+      {!nodes.length && <p className="text-muted text-xs">{tr`Ninguém.`}</p>}
       {nodes.map((n) => (
         <button key={n.key} onClick={() => onPick(n)} className="row w-full flex items-center gap-2 px-1.5 py-1 text-xs text-left">
           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color(n.deepest_engagement) }} />
@@ -158,9 +159,9 @@ export function SharedUniverseChart({ data, onSelect }: Props) {
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-line text-xs text-muted">
         <span>
-          {data.jaccard.shared_persons_total} em comum{data.jaccard.shared_persons_total > sharedPersons.length && `, os ${sharedPersons.length} principais no desenho`} ({data.jaccard.persons_pct}% de todos os citados). Metade esquerda = {a}; direita = {b}. Mais claro = citação de maior peso.
+          {tr`${data.jaccard.shared_persons_total} em comum${data.jaccard.shared_persons_total > sharedPersons.length && tr`, os ${sharedPersons.length} principais no desenho`} (${data.jaccard.persons_pct}% de todos os citados). Metade esquerda = ${a}; direita = ${b}. Mais claro = citação de maior peso.`}
         </span>
-        <button className="btn ml-auto" onClick={() => saveSvg(svgRef.current!, `${a}-e-${b}`)}>Salvar SVG</button>
+        <button className="btn ml-auto" onClick={() => saveSvg(svgRef.current!, tr`${a}-e-${b}`)}>{tr`Salvar SVG`}</button>
       </div>
       <div className="grid lg:grid-cols-[190px_1fr_190px]">
         <OnlyList name={a} nodes={data.only_a} onPick={(n) => onSelect('a', n)} />
@@ -168,16 +169,16 @@ export function SharedUniverseChart({ data, onSelect }: Props) {
           <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[68vh] block" fontFamily="Inter Variable, sans-serif">
             <rect width={W} height={H} fill="#11141a" />
             <line x1={W / 2} y1={28} x2={W / 2} y2={H - 52} stroke="#2a3242" />
-            <text x={W / 2} y={18} textAnchor="middle" fill="#8b94a6" fontSize="10">citado igualmente pelos dois</text>
+            <text x={W / 2} y={18} textAnchor="middle" fill="#8b94a6" fontSize="10">{tr`citado igualmente pelos dois`}</text>
             {anchors.map((t) => (
               <g key={t.x} textAnchor="middle">
                 <circle cx={t.x} cy={CY} r={44} fill="#1a202c" stroke="#2c3547" />
                 <text x={t.x} y={CY - 4} fill="#eef1f7" fontSize="13" fontWeight="600">{t.name}</text>
-                <text x={t.x} y={CY + 12} fill="#8b94a6" fontSize="10">{t.texts} {t.texts === 1 ? 'obra' : 'obras'}</text>
-                <text x={t.x} y={CY + 62} fill="#8b94a6" fontSize="9.5">cita {t.other} {t.cites}×</text>
+                <text x={t.x} y={CY + 12} fill="#8b94a6" fontSize="10">{t.texts} {t.texts === 1 ? tr`obra` : tr`obras`}</text>
+                <text x={t.x} y={CY + 62} fill="#8b94a6" fontSize="9.5">{tr`cita ${t.other} ${t.cites}×`}</text>
               </g>
             ))}
-            {!sharedPersons.length && <text x={W / 2} y={CY} textAnchor="middle" fill="#8b94a6" fontSize="13">Nenhum autor citado pelos dois.</text>}
+            {!sharedPersons.length && <text x={W / 2} y={CY} textAnchor="middle" fill="#8b94a6" fontSize="13">{tr`Nenhum autor citado pelos dois.`}</text>}
 
             {placed.map((p: any) => {
               const active = hovered?.key === p.key;
@@ -210,11 +211,11 @@ export function SharedUniverseChart({ data, onSelect }: Props) {
               <line x1={120} x2={W - 120} stroke="#363f52" />
               <text x={160} y={16}>10×</text>
               <text x={265} y={16}>3×</text>
-              <text x={W / 2} y={16}>igual</text>
+              <text x={W / 2} y={16}>{tr`igual`}</text>
               <text x={W - 265} y={16}>3×</text>
               <text x={W - 160} y={16}>10×</text>
-              <text x={210} y={32}>{a} cita mais</text>
-              <text x={W - 210} y={32}>{b} cita mais</text>
+              <text x={210} y={32}>{tr`${a} cita mais`}</text>
+              <text x={W - 210} y={32}>{tr`${b} cita mais`}</text>
             </g>
           </svg>
           {hovered && (

@@ -13,8 +13,10 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Sequence
 from urllib.parse import urlparse
 
 import httpx
+from app.language import say
 
 DEFAULTS = {
+    "language": "",  # empty until the interface is first opened: see `language.begin`
     "llm_provider": "none",
     "llm_model": "",
     "ollama_base_url": "http://127.0.0.1:11434",
@@ -74,8 +76,8 @@ async def stream_llm(cfg: Dict[str, str], system: str, user: str, label: str) ->
         return
 
     model = f"{cfg['llm_provider']}:{cfg['llm_model']}"
-    step = {"type": "step", "id": "llm", "title": f"{label} ({model})"}
-    yield {**step, "status": "running", "detail": "Aguardando o modelo…"}
+    step = {"type": "step", "id": "llm", "title": f"{say(label)} ({model})"}
+    yield {**step, "status": "running", "detail": say("Aguardando o modelo…")}
 
     source = PROVIDERS[cfg["llm_provider"]](cfg, system, user)
     started, parts, failure = time.monotonic(), [], ""
@@ -100,7 +102,7 @@ async def stream_llm(cfg: Dict[str, str], system: str, user: str, label: str) ->
         pending.cancel()
 
     if failure:
-        yield {**step, "status": "error", "detail": failure}
+        yield {**step, "status": "error", "detail": say(failure)}
         yield {"type": "llm_done", "text": "", "model_used": ""}
         return
     yield {**step, "status": "done", "detail": f"{time.monotonic() - started:.0f} s"}

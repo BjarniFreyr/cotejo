@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
+import { tr } from '../lang';
 import type { Memo } from '../types';
 import { ErrorNote, Markdown, useAction } from '../ui';
 
@@ -35,12 +36,12 @@ export function MemoBox({ memo, request, onSaved }: Props) {
   return (
     <section className="card p-4 my-4">
       <div className="flex items-center gap-3">
-        <h3 className="font-semibold flex-1">Resumo por IA</h3>
-        {ai && <button className="btn" disabled={busy} onClick={write}>{busy ? 'Escrevendo…' : memo ? 'Refazer' : 'Escrever'}</button>}
+        <h3 className="font-semibold flex-1">{tr`Resumo por IA`}</h3>
+        {ai && <button className="btn" disabled={busy} onClick={write}>{busy ? tr`Escrevendo…` : memo ? tr`Refazer` : tr`Escrever`}</button>}
       </div>
       <ErrorNote>{error}</ErrorNote>
       {(draft || memo) && <div className="mt-3"><Markdown>{draft || memo!.content_markdown}</Markdown></div>}
-      {!draft && memo && <p className="text-muted text-xs mt-2">{memo.model_used}, {memo.updated_at}. Confira nos trechos antes de usar.</p>}
+      {!draft && memo && <p className="text-muted text-xs mt-2">{tr`${memo.model_used}, ${memo.updated_at}. Confira nos trechos antes de usar.`}</p>}
     </section>
   );
 }

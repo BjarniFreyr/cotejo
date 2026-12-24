@@ -1,18 +1,19 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { listed, Row } from '../csv';
+import { tr } from '../lang';
 import { SourceNode, SourcesMap } from '../types';
 import { Empty, Loading, Tabs, useData } from '../ui';
 import { BLUE, Checked, ExportCsv, fullWork, scopeKey, shortWork, SideBySide, times, useMap, useScope } from './shared';
 
-const CUTS = { '': 'Todas', exclusivas: 'Exclusivas', compartilhadas: 'Compartilhadas' };
+const CUTS = { '': tr`Todas`, exclusivas: tr`Exclusivas`, compartilhadas: tr`Compartilhadas` };
 type Cut = keyof typeof CUTS;
 const SAYS: Record<Cut, string> = {
   '': '',
-  exclusivas: 'Citadas por uma só obra, entre as que os filtros deixam. O que só uma obra usa conta uma vez, com tudo o que tem dentro.',
-  compartilhadas: 'Citadas por duas ou mais obras. “Sem arquivo indicado” e outros nomes que juntam fontes diferentes não contam.',
+  exclusivas: tr`Citadas por uma só obra, entre as que os filtros deixam. O que só uma obra usa conta uma vez, com tudo o que tem dentro.`,
+  compartilhadas: tr`Citadas por duas ou mais obras. “Sem arquivo indicado” e outros nomes que juntam fontes diferentes não contam.`,
 };
-const ORDERS = { '': 'Obras que citam', citacoes: 'Total de citações' };
+const ORDERS = { '': tr`Obras que citam`, citacoes: tr`Total de citações` };
 type Order = keyof typeof ORDERS;
 
 /** `way`: it is only what leads to the sources asked for, and not one of them. */
@@ -57,7 +58,7 @@ const shared = (nodes: Node[], depth = 0): Node[] => nodes.flatMap((n) => {
 /** One used by a single work counts once, and not again for each box in it. */
 const howMany = (nodes: Node[]): number => nodes.reduce((sum, n) => sum + (n.way ? 0 : 1) + (n.way || n.works.length > 1 ? howMany(n.children) : 0), 0);
 
-const UNPLACED = 'Sem arquivo indicado'; // as in primary_sources.py
+const UNPLACED = tr`Sem arquivo indicado`; // as in primary_sources.py
 /** The years and the boxes stay in their sequence, after the others. */
 const ordered = (nodes: Node[], by: Order): Node[] => {
   const inSequence = (n: Node) => n.level === 'ano' || n.level === 'caixa';
@@ -66,10 +67,12 @@ const ordered = (nodes: Node[], by: Order): Node[] => {
   return [...most, ...nodes.filter(inSequence)].map((n) => ({ ...n, children: ordered(n.children, by) }));
 };
 
-const COLUMNS = ['Tipo', 'Arquivo ou título', 'Fundo ou subtítulo', 'Série', 'Caixa ou volume', 'Ano'];
+/** What the server calls each level, as it is shown. */
+const LEVELS: Record<string, string> = { tipo: tr`tipo`, arquivo: tr`arquivo`, fundo: tr`fundo`, 'série': tr`série`, caixa: tr`caixa`, 'título': tr`título`, ano: tr`ano` };
+const COLUMNS = [tr`Tipo`, tr`Arquivo ou título`, tr`Fundo ou subtítulo`, tr`Série`, tr`Caixa ou volume`, tr`Ano`];
 /** A row for each source, with what it is in. The citations of an archive are also those of its boxes: only the last count can be summed, as it leaves out those of the rows inside. */
 function sheetOf(nodes: Node[], names: Map<number, string>): Row[] {
-  const rows: Row[] = [[...COLUMNS, 'Nível', 'Obras que citam', 'Citações', 'Citações sem repetir (para somar)', 'Quem cita']];
+  const rows: Row[] = [[...COLUMNS, tr`Nível`, tr`Obras que citam`, tr`Citações`, tr`Citações sem repetir (para somar)`, tr`Quem cita`]];
   const walk = (some: Node[], above: Node[]) => some.forEach((n) => {
     const path = [...above, n];
     if (above.length && !n.way) {
@@ -78,7 +81,7 @@ function sheetOf(nodes: Node[], names: Map<number, string>): Row[] {
         const column = i < 2 ? i : step.level === 'série' ? 3 : step.level === 'caixa' ? 4 : step.level === 'ano' ? 5 : 2;
         at[column] += `${at[column] && ' › '}${step.label}`;
       });
-      rows.push([...at, n.level, n.works.length, n.count, n.ids.length, listed(n.works.map(([w]) => names.get(w)!))]);
+      rows.push([...at, LEVELS[n.level] ?? n.level, n.works.length, n.count, n.ids.length, listed(n.works.map(([w]) => names.get(w)!))]);
     }
     walk(n.children, path);
   });
@@ -91,7 +94,7 @@ export function Sources() {
   const scope = useScope();
   const { data, error } = useData(() => api.sources(scope), [scopeKey(scope)]);
   if (!data) return <Loading error={error} />;
-  if (!data.total) return <Empty title="Nenhuma fonte primária">As obras com esses filtros não citam documentos de arquivo, jornais, relatórios ou leis.</Empty>;
+  if (!data.total) return <Empty title={tr`Nenhuma fonte primária`}>{tr`As obras com esses filtros não citam documentos de arquivo, jornais, relatórios ou leis.`}</Empty>;
   return <Tree data={data} />;
 }
 
@@ -120,20 +123,20 @@ function Tree({ data }: { data: SourcesMap }) {
       <section className="card p-3">
         <Tabs value={cut} options={{ ...CUTS, exclusivas: `${CUTS.exclusivas} ${howMany(cuts.exclusivas)}`, compartilhadas: `${CUTS.compartilhadas} ${howMany(cuts.compartilhadas)}` }} onChange={(corte) => change({ corte: corte || null, s: null })} />
         {SAYS[cut] && <p className="text-xs text-muted px-1.5 mt-1">{SAYS[cut]}</p>}
-        <input className="field my-2" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Arquivo, fundo, jornal…" aria-label="Procurar na árvore" />
+        <input className="field my-2" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr`Arquivo, fundo, jornal…`} aria-label={tr`Procurar na árvore`} />
         <div className="flex flex-wrap items-center gap-2 px-1.5 mb-2 text-xs text-muted">
-          <label title="Os anos e as caixas ficam sempre em sequência">Primeiro, por <select className="input ml-1" value={order} onChange={(e) => change({ ordem: e.target.value })}>{Object.entries(ORDERS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
-          {shown.length > 0 && <ExportCsv className="ml-auto" part={wanted.length > 1} name={`fontes-primarias${cut && `-${cut}`}`} rows={() => sheetOf(shown, new Map(data.works.map((w) => [w.id, fullWork(w)])))} />}
+          <label title={tr`Os anos e as caixas ficam sempre em sequência`}>{tr`Primeiro, por`} <select className="input ml-1" value={order} onChange={(e) => change({ ordem: e.target.value })}>{Object.entries(ORDERS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
+          {shown.length > 0 && <ExportCsv className="ml-auto" part={wanted.length > 1} name={tr`fontes-primarias${cut && `-${cut}`}`} rows={() => sheetOf(shown, new Map(data.works.map((w) => [w.id, fullWork(w)])))} />}
         </div>
-        <p className="text-xs text-muted px-1.5 mb-1">{times(total)} de fontes primárias, em {times(citing, 'obra', 'obras')}</p>
-        <div className="max-h-[calc(100vh-340px)] overflow-y-auto text-xs" role="tree" aria-label="Fontes primárias">
-          {shown.length ? <Branch nodes={shown} depth={0} chosen={chosen} isOpen={isOpen} onToggle={toggle} onChoose={choose} /> : <p className="text-muted p-2">{tree.length ? 'Nada com esse nome.' : 'Nenhuma, com esses filtros.'}</p>}
+        <p className="text-xs text-muted px-1.5 mb-1">{tr`${times(total)} de fontes primárias, em ${times(citing, tr`obra`, tr`obras`)}`}</p>
+        <div className="max-h-[calc(100vh-340px)] overflow-y-auto text-xs" role="tree" aria-label={tr`Fontes primárias`}>
+          {shown.length ? <Branch nodes={shown} depth={0} chosen={chosen} isOpen={isOpen} onToggle={toggle} onChoose={choose} /> : <p className="text-muted p-2">{tree.length ? tr`Nada com esse nome.` : tr`Nenhuma, com esses filtros.`}</p>}
         </div>
         {/* it counts everything in the scope, and not what these choices left out */}
         {!cut && wanted.length < 2 && <Checked of={data.reviewed} className="px-1.5 mt-2" />}
       </section>
       <section className="min-w-0">
-        {!node ? <Empty title="Escolha uma fonte">A árvore desce do arquivo ao fundo, à série e à caixa, até onde a nota diz. Clique num nome para ver quem usou aquele documento e o que diz dele.</Empty> : (
+        {!node ? <Empty title={tr`Escolha uma fonte`}>{tr`A árvore desce do arquivo ao fundo, à série e à caixa, até onde a nota diz. Clique num nome para ver quem usou aquele documento e o que diz dele.`}</Empty> : (
           <>
             <p className="text-xs text-muted">{path!.slice(0, -1).map((n, i) => <span key={n.key}>{i ? <button className="hover:text-white" onClick={() => choose(n.key)}>{n.label}</button> : n.label} › </span>)}</p>
             <h2 className="title mt-1">{node.label}</h2>
@@ -167,18 +170,18 @@ function Branch({ nodes, depth, chosen, isOpen, onToggle, onChoose }: {
         return (
           <div key={n.key} role="treeitem" aria-expanded={n.children.length ? opened : undefined} aria-selected={n.key === chosen}>
             <div className={`row flex items-start gap-1 pr-1.5 ${n.key === chosen ? 'bg-raised' : ''}`} style={{ paddingLeft: depth * 14 }}>
-              {n.children.length ? <button className="w-5 text-base leading-6 text-muted shrink-0" aria-label={opened ? 'Fechar' : 'Abrir'} onClick={() => onToggle(n.key)}>{opened ? '▾' : '▸'}</button> : <span className="w-5 shrink-0" />}
+              {n.children.length ? <button className="w-5 text-base leading-6 text-muted shrink-0" aria-label={opened ? tr`Fechar` : tr`Abrir`} onClick={() => onToggle(n.key)}>{opened ? '▾' : '▸'}</button> : <span className="w-5 shrink-0" />}
               <button className="flex-1 min-w-0 text-left py-1" onClick={() => { if (!depth) return onToggle(n.key); onChoose(n.key); if (!isOpen(n)) onToggle(n.key); }}>
                 <span className={`line-clamp-2 ${depth && n.way ? 'text-muted' : ''}`}>{n.label}</span>
-                {depth > 0 && !['arquivo', 'título'].includes(n.level) && <span className="text-muted"> {n.level}</span>}
+                {depth > 0 && !['arquivo', 'título'].includes(n.level) && <span className="text-muted"> {LEVELS[n.level] ?? n.level}</span>}
               </button>
-              <span className="text-muted tabular-nums py-1 whitespace-nowrap" title={`${times(n.count)} em ${times(n.works.length, 'obra', 'obras')}`}>{n.works.length > 1 && `${n.works.length} obras · `}{n.count}</span>
+              <span className="text-muted tabular-nums py-1 whitespace-nowrap" title={tr`${times(n.count)} em ${times(n.works.length, tr`obra`, tr`obras`)}`}>{n.works.length > 1 && tr`${n.works.length} obras · `}{n.count}</span>
             </div>
             {opened && <Branch nodes={n.children} depth={depth + 1} chosen={chosen} isOpen={isOpen} onToggle={onToggle} onChoose={onChoose} />}
           </div>
         );
       })}
-      {!all && nodes.length > FIRST && <button className="link py-1" style={{ paddingLeft: depth * 14 + 24 }} onClick={() => setAll(true)}>mais {nodes.length - FIRST}</button>}
+      {!all && nodes.length > FIRST && <button className="link py-1" style={{ paddingLeft: depth * 14 + 24 }} onClick={() => setAll(true)}>{tr`mais ${nodes.length - FIRST}`}</button>}
     </>
   );
 }

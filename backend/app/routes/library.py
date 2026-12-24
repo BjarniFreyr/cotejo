@@ -1,26 +1,34 @@
 import json
 import sqlite3
 from datetime import datetime
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app import language
 from app.db import db_session, resolve_upload
-from app.services import ai_review, answers, corrections, documents, highlights, maps
+from app.services import ai_review, answers, corrections, documents, finder, highlights, maps
 from app.services.citation_engine import get_citation_universe
 from app.services.documents import read_document, resolve_document
 from app.services.ingestor import READABLE, slugify
 from app.services.llm_provider import ai_enabled, get_settings
-from app.services.search import fts_query
 from app.services.zotero_sync import drop_unused_authors
 
 router = APIRouter(prefix="/api", tags=["library"])
 
+
+def _newest() -> float:
+    return max(f.stat().st_mtime for f in Path(__file__).parents[1].rglob("*.py"))
+
+
+_LOADED = _newest()  # Python reads its files once, while those of the interface are read at each visit
+
 WORK_COLUMNS = """w.id, w.bib_key, w.title, w.year, w.venue, w.work_type, w.url, w.held, w.starred, w.added_at,
-    w.language, w.zotero_key, w.reading_only, EXISTS (SELECT 1 FROM documents WHERE work_id = w.id AND format IN ('pdf', 'epub')) AS has_file, w.declared_ref_count, w.extracted_ref_count, w.verification_status,
+    w.language, w.zotero_key, w.reading_only, EXISTS (SELECT 1 FROM documents WHERE work_id = w.id AND format IN ('pdf', 'epub')) AS has_file,
+    (SELECT id FROM documents WHERE work_id = w.id AND is_main = 1) AS main_document, w.declared_ref_count, w.extracted_ref_count, w.verification_status,
     COALESCE((SELECT GROUP_CONCAT(author_name, '; ') FROM
         (SELECT author_name FROM work_authors WHERE work_id = w.id ORDER BY author_order)), '') AS authors,
     (SELECT COUNT(*) FROM citation_events WHERE citing_work_id = w.id) AS cites,
@@ -42,14 +50,16 @@ def _get_work(conn: sqlite3.Connection, work_id: int) -> sqlite3.Row:
 
 
 @router.get("/bootstrap")
-def bootstrap(collection: str = "") -> Dict[str, Any]:
-    """What every screen needs: totals, those of the collection in focus, the authors, the collections, the reading sets, and whether AI is on."""
+def bootstrap(collection: str = "", accept_language: str = Header("")) -> Dict[str, Any]:
+    """What every screen needs: the language, totals, those of the collection in focus, the authors, the collections, the reading sets, and whether AI is on."""
     with db_session() as conn:
         def count(sql: str, *params: Any) -> int:
             return conn.execute(f"SELECT COUNT(*) FROM {sql}", params).fetchone()[0]
 
         inside = maps.scope(conn, collection=collection)
         return {
+            "language": language.begin(conn, accept_language),
+            "outdated": _newest() > _LOADED,
             "counts": {
                 "works": count("works"),
                 "held": count("works WHERE held = 1"),
@@ -90,8 +100,14 @@ def search_works(
     year_to: Optional[int] = None,
     collection: str = "",
     sort: str = "added",
+    place: finder.Where = "",
+    wide: bool = False,
+    samples: bool = True,
 ) -> Dict[str, Any]:
-    """The works that pass every filter; and the types and authors there are to choose from, which are those of the collection."""
+    """
+    The works that pass every filter; and the types and authors there are to choose from, which are those of the collection.
+    With `q`, each says in `found` why it is here, with `samples` of its passages, and they may be sorted by `relevance`: see `finder.py`.
+    """
     where: List[str] = []
     params: List[Any] = []
 
@@ -99,14 +115,6 @@ def search_works(
         where.append(condition)
         params.extend(values)
 
-    if q.strip():
-        like = f"%{q.strip()}%"
-        fields = "w.title LIKE ? OR w.bib_key LIKE ? OR EXISTS (SELECT 1 FROM work_authors WHERE work_id = w.id AND author_name LIKE ?)"
-        # In the full text every word must appear, unlike the looser search used for questions.
-        if words := fts_query(q, every=True):
-            add(f"({fields} OR w.id IN (SELECT work_id FROM works_fts WHERE works_fts MATCH ?))", like, like, like, words)
-        else:
-            add(f"({fields})", like, like, like)
     if author_id is not None:
         add("w.id IN (SELECT work_id FROM work_authors WHERE thinker_id = ?)", author_id)
     if bundle_id is not None:
@@ -127,6 +135,9 @@ def search_works(
         works = None if inside is None else json.dumps(sorted(inside))
         if works:
             add("w.id IN (SELECT value FROM json_each(?))", works)
+        found = finder.find(conn, q, place, wide)
+        if found:
+            add("w.id IN (SELECT value FROM json_each(?))", json.dumps([*found.answers]))
         items = [
             dict(r)
             for r in conn.execute(
@@ -134,10 +145,32 @@ def search_works(
                 params,
             )
         ]
+        if found:
+            if sort == "relevance":
+                order = {w: n for n, w in enumerate(found.answers)}
+                items.sort(key=lambda w: order[w["id"]])
+            why = finder.brief(conn, found, items, samples)
+            items = [{**w, "found": why[w["id"]]} for w in items]
         of_these = "(:works IS NULL OR work_id IN (SELECT value FROM json_each(:works)))"
         types = [r[0] for r in conn.execute(f"SELECT DISTINCT work_type FROM (SELECT id AS work_id, work_type FROM works) WHERE {of_these} ORDER BY 1", {"works": works})]
         authors = [r[0] for r in conn.execute(f"SELECT DISTINCT thinker_id FROM work_authors WHERE thinker_id IS NOT NULL AND {of_these}", {"works": works})]
-    return {"items": items, "types": types, "author_ids": authors}
+    return {"items": items, "types": types, "author_ids": authors, "also": found.also if found else [], "suggestion": found.suggestion if found else "", "broader": found.broader if found else ""}
+
+
+@router.get("/search/ready")
+def prepare_search() -> Dict[str, bool]:
+    """Asked for when the user goes to the field, as the first search of the day has to read all the works."""
+    with db_session() as conn:
+        finder.prepare(conn)
+    return {"ready": True}
+
+
+@router.get("/works/{work_id}/found")
+def found_in_work(work_id: int, q: str, place: finder.Where = "", wide: bool = False) -> Dict[str, Any]:
+    """Every passage of a work that answers to the search of the library."""
+    with db_session() as conn:
+        _get_work(conn, work_id)
+        return finder.within(conn, work_id, q, place, wide)
 
 
 @router.get("/works/{work_id}")

@@ -2,14 +2,15 @@ import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { fold } from '../codes/shared';
 import { listed, Row } from '../csv';
+import { tr } from '../lang';
 import { href } from '../route';
 import { ApudMap, ApudSource, SOURCE_KINDS } from '../types';
 import { Empty, Loading, Tabs, useData } from '../ui';
 import { Checked, cut, ExportCsv, fullWork, Passages, scopeKey, times, useEscape, useMap, useScope, WithPanel } from './shared';
 
-const BY = { original: 'Pelo original', via: 'Por onde foi lido' };
+const BY = { original: tr`Pelo original`, via: tr`Por onde foi lido` };
 type By = keyof typeof BY;
-const KINDS = { '': 'Obras e documentos', obras: 'Só obras', documentos: 'Só fontes primárias' };
+const KINDS = { '': tr`Obras e documentos`, obras: tr`Só obras`, documentos: tr`Só fontes primárias` };
 const FIRST = 60;
 
 type Pair = ApudMap['pairs'][number];
@@ -22,15 +23,15 @@ const named = (s: ApudSource) => `${s.title || s.author}${s.kind === 'work' && s
 /** Empty when the title already says it: a work known only by its author is `Mendes (2004)`. */
 const whose = (s: ApudSource) => (s.title.startsWith(s.author) ? '' : s.author);
 
-const PLACES: Record<ApudSource['where'], string> = { library: 'No acervo', record: 'No acervo, sem arquivo', zotero: 'No Zotero', '': 'Fora do acervo' };
+const PLACES: Record<ApudSource['where'], string> = { library: tr`No acervo`, record: tr`No acervo, sem arquivo`, zotero: tr`No Zotero`, '': tr`Fora do acervo` };
 
 /** Whether the user has it, and the way to it. */
 function Where({ of: s }: { of: ApudSource }) {
   const pill = 'inline-block rounded border px-1.5 py-px text-[11px] whitespace-nowrap';
-  if (s.kind !== 'work') return <span className={`${pill} border-line text-muted`}>{SOURCE_KINDS[s.kind]?.label ?? 'Fonte primária'}</span>;
-  if (s.where === 'library') return <a className={`${pill} border-[#1d5fb8] bg-[#1d5fb8] text-white hover:bg-[#2370cd]`} href={href('leitor', s.work_id)} title="Abrir no Leitor">{PLACES.library}</a>;
-  if (s.where === 'record') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={href('biblioteca', s.work_id)} title="A ficha está aqui, sem o arquivo">{PLACES.record}</a>;
-  if (s.where === 'zotero') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={`zotero://select/library/items/${s.zotero_key}`} title="Mostrar no Zotero">{PLACES.zotero}</a>;
+  if (s.kind !== 'work') return <span className={`${pill} border-line text-muted`}>{SOURCE_KINDS[s.kind]?.label ?? tr`Fonte primária`}</span>;
+  if (s.where === 'library') return <a className={`${pill} border-[#1d5fb8] bg-[#1d5fb8] text-white hover:bg-[#2370cd]`} href={href('leitor', s.work_id)} title={tr`Abrir no Leitor`}>{PLACES.library}</a>;
+  if (s.where === 'record') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={href('biblioteca', s.work_id)} title={tr`A ficha está aqui, sem o arquivo`}>{PLACES.record}</a>;
+  if (s.where === 'zotero') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={`zotero://select/library/items/${s.zotero_key}`} title={tr`Mostrar no Zotero`}>{PLACES.zotero}</a>;
   return <span className={`${pill} border-dashed border-line text-muted`}>{PLACES['']}</span>;
 }
 
@@ -39,7 +40,7 @@ export function Apud() {
   const scope = useScope();
   const { data, error } = useData(() => api.apud(scope), [scopeKey(scope)]);
   if (!data) return <Loading error={error} />;
-  if (!data.total) return <Empty title="Nenhuma citação de segunda mão">Entre as citações que os filtros deixam não há nenhuma com “apud”, “citado em” ou “quoted in”.</Empty>;
+  if (!data.total) return <Empty title={tr`Nenhuma citação de segunda mão`}>{tr`Entre as citações que os filtros deixam não há nenhuma com “apud”, “citado em” ou “quoted in”.`}</Empty>;
   return <List data={data} />;
 }
 
@@ -74,10 +75,10 @@ function List({ data }: { data: ApudMap }) {
   /** One row for each original and work it was read in, in the order of the screen. */
   const sheet = (): Row[] => {
     const names = new Map(data.works.map((w) => [w.id, fullWork(w)]));
-    const say = (s: ApudSource) => [SOURCE_KINDS[s.kind]?.label ?? 'Fonte primária', s.author, s.title, s.year || null, s.kind === 'work' ? PLACES[s.where] : null];
-    const columns = (of: string) => ['Tipo', 'Autor', 'Título', 'Ano', 'Onde está'].map((c) => `${c} (${of})`);
+    const say = (s: ApudSource) => [SOURCE_KINDS[s.kind]?.label ?? tr`Fonte primária`, s.author, s.title, s.year || null, s.kind === 'work' ? PLACES[s.where] : null];
+    const columns = (of: string) => [tr`Tipo`, tr`Autor`, tr`Título`, tr`Ano`, tr`Onde está`].map((c) => `${c} (${of})`);
     return [
-      [...columns('original'), ...columns('lido em'), 'Obras que citam', 'Citações', 'Quem cita'],
+      [...columns('original'), ...columns(tr`lido em`), tr`Obras que citam`, tr`Citações`, tr`Quem cita`],
       ...groups.flatMap((g) => g.pairs.map(({ pair }) => [...say(data.originals[pair.original]), ...say(data.vias[pair.via]), pair.works.length, pair.ids.length, listed(pair.works.map((w) => names.get(w)!))])),
     ];
   };
@@ -86,26 +87,26 @@ function List({ data }: { data: ApudMap }) {
   const open = groups.find((g) => g.source.key === openKey);
   const one = open?.pairs.find((p) => p.other.key === otherKey) ?? (open?.pairs.length === 1 ? open.pairs[0] : undefined);
   const original = by === 'original' ? open?.source : one?.other;
-  const through = (s: ApudSource) => `${by === 'original' ? 'lido em ' : ''}${[whose(s), cut(named(s), 120)].filter(Boolean).join(', ')}`;
+  const through = (s: ApudSource) => `${by === 'original' ? tr`lido em ` : ''}${[whose(s), cut(named(s), 120)].filter(Boolean).join(', ')}`;
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4 text-xs text-muted">
         <Tabs value={by} options={BY} onChange={(por) => { setShown(FIRST); change({ por: por === 'original' ? null : por, s: null }); }} />
-        <select className="input" aria-label="O que é citado" value={kind} onChange={(e) => change({ tipo: e.target.value, s: null })}>{Object.entries(KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
-        <label className="flex gap-1.5"><input type="checkbox" checked={mine} onChange={(e) => change({ tenho: e.target.checked ? 1 : null, s: null })} />Só o que você já tem ({available})</label>
-        <input className="input w-60" type="search" value={typed} onChange={(e) => { setTyped(e.target.value); setShown(FIRST); }} placeholder="Autor ou título" aria-label="Procurar" />
-        {groups.length > 0 && <ExportCsv className="ml-auto" name="citacoes-apud" part={mine || !!kind || !!typed.trim()} rows={sheet} />}
+        <select className="input" aria-label={tr`O que é citado`} value={kind} onChange={(e) => change({ tipo: e.target.value, s: null })}>{Object.entries(KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
+        <label className="flex gap-1.5"><input type="checkbox" checked={mine} onChange={(e) => change({ tenho: e.target.checked ? 1 : null, s: null })} />{tr`Só o que você já tem (${available})`}</label>
+        <input className="input w-60" type="search" value={typed} onChange={(e) => { setTyped(e.target.value); setShown(FIRST); }} placeholder={tr`Autor ou título`} aria-label={tr`Procurar`} />
+        {groups.length > 0 && <ExportCsv className="ml-auto" name={tr`citacoes-apud`} part={mine || !!kind || !!typed.trim()} rows={sheet} />}
       </div>
       <WithPanel panel={open ? (
         <>
-          {original && has(original) && <p className="text-xs border border-line rounded p-2 mb-3">Você tem o original, e pode conferir nele e citá-lo direto. <Where of={original} /></p>}
+          {original && has(original) && <p className="text-xs border border-line rounded p-2 mb-3">{tr`Você tem o original, e pode conferir nele e citá-lo direto.`} <Where of={original} /></p>}
           <Passages key={chosen} title={cut(named(open.source), 200)} note={one ? through(one.other) : whose(open.source)} ids={one ? one.pair.ids : open.ids} onBack={() => choose(null)} />
         </>
       ) : <About data={data} available={available} />}>
         <section className="card p-3 min-w-0">
-          {!groups.length ? <p className="text-muted p-2">Nada com essa escolha.</p> : (
+          {!groups.length ? <p className="text-muted p-2">{tr`Nada com essa escolha.`}</p> : (
             <table className="w-full text-xs">
-              <thead className="text-muted text-left"><tr><th className="p-1.5 font-normal">{by === 'original' ? 'O que é citado, e por onde foi lido' : 'Por onde foi lido, e o que é citado'}</th><th className="p-1.5 font-normal text-right">Obras que citam</th><th className="p-1.5 font-normal text-right">Citações</th></tr></thead>
+              <thead className="text-muted text-left"><tr><th className="p-1.5 font-normal">{by === 'original' ? tr`O que é citado, e por onde foi lido` : tr`Por onde foi lido, e o que é citado`}</th><th className="p-1.5 font-normal text-right">{tr`Obras que citam`}</th><th className="p-1.5 font-normal text-right">{tr`Citações`}</th></tr></thead>
               <tbody>
                 {groups.slice(0, shown).map((g) => (
                   <tr key={g.source.key} className={`border-t border-line align-top ${g === open ? 'bg-raised' : ''}`}>
@@ -123,7 +124,7 @@ function List({ data }: { data: ApudMap }) {
               </tbody>
             </table>
           )}
-          {groups.length > shown && <button className="btn mt-2" onClick={() => setShown(shown + 100)}>Mostrar mais ({groups.length - shown})</button>}
+          {groups.length > shown && <button className="btn mt-2" onClick={() => setShown(shown + 100)}>{tr`Mostrar mais (${groups.length - shown})`}</button>}
           {/* it counts everything in the scope, and not what these choices left out */}
           {!mine && !kind && !typed.trim() && <Checked of={data.reviewed} className="px-1.5 mt-2" />}
         </section>
@@ -142,12 +143,12 @@ function Others({ group, by, chosen, onPick }: { group: Group; by: By; chosen?: 
       {group.pairs.slice(0, all ? undefined : FEW).map(({ other, pair }) => (
         <li key={other.key} className="flex items-start gap-2 py-0.5">
           <button className={`text-left hover:text-accent flex-1 min-w-0 ${other.key === chosen ? 'text-white' : ''}`} aria-pressed={other.key === chosen} onClick={() => onPick(other.key)}>
-            <span className="text-muted">{by === 'original' ? 'em' : 'cita'} </span>{whose(other) && `${whose(other)}, `}<span className="text-muted">{cut(named(other), 110)}</span>{pair.ids.length > 1 && <span className="text-muted"> · {times(pair.ids.length)}</span>}
+            <span className="text-muted">{by === 'original' ? tr`em` : tr`cita`} </span>{whose(other) && `${whose(other)}, `}<span className="text-muted">{cut(named(other), 110)}</span>{pair.ids.length > 1 && <span className="text-muted"> · {times(pair.ids.length)}</span>}
           </button>
           {(by === 'via' || has(other)) && <Where of={other} />}
         </li>
       ))}
-      {group.pairs.length > FEW && !all && <li><button className="link py-0.5" onClick={() => setAll(true)}>mais {group.pairs.length - FEW}</button></li>}
+      {group.pairs.length > FEW && !all && <li><button className="link py-0.5" onClick={() => setAll(true)}>{tr`mais ${group.pairs.length - FEW}`}</button></li>}
     </ul>
   );
 }
@@ -157,11 +158,11 @@ function About({ data, available }: { data: ApudMap; available: number }) {
   const documents = data.originals.filter((o) => o.kind !== 'work').length;
   return (
     <>
-      <h2 className="title mb-2">Citações de segunda mão</h2>
-      <p className="text-xs text-muted">{times(data.total)} de {times(data.originals.length - documents, 'obra', 'obras')} e {times(documents, 'documento', 'documentos')}, lidos em {times(data.vias.length, 'outra obra', 'outras obras')}.</p>
-      <p className="text-xs mt-2">{available ? <>Você já tem {available === 1 ? '1 dos originais' : `${available} dos originais`}. <button className="link" onClick={() => change({ tenho: 1, s: null })}>Ver quais</button></> : <span className="text-muted">Você não tem nenhum dos originais.</span>}</p>
-      <p className="text-xs text-muted mt-2">O selo diz se o original está no acervo, só no seu Zotero, ou em nenhum dos dois. Uma tradução ou um título muito diferente pode aparecer como fora do acervo. As cartas, os processos e os jornais não têm selo: aparecem com o tipo.</p>
-      <p className="text-xs text-muted mt-2">Vem das notas que dizem “apud”, “citado em”, “quoted in” e semelhantes. Clique em uma linha para ler o trecho e a nota.</p>
+      <h2 className="title mb-2">{tr`Citações de segunda mão`}</h2>
+      <p className="text-xs text-muted">{tr`${times(data.total)} de ${times(data.originals.length - documents, tr`obra`, tr`obras`)} e ${times(documents, tr`documento`, tr`documentos`)}, lidos em ${times(data.vias.length, tr`outra obra`, tr`outras obras`)}.`}</p>
+      <p className="text-xs mt-2">{available ? <>{tr`Você já tem ${available === 1 ? tr`1 dos originais` : tr`${available} dos originais`}.`} <button className="link" onClick={() => change({ tenho: 1, s: null })}>{tr`Ver quais`}</button></> : <span className="text-muted">{tr`Você não tem nenhum dos originais.`}</span>}</p>
+      <p className="text-xs text-muted mt-2">{tr`O selo diz se o original está no acervo, só no seu Zotero, ou em nenhum dos dois. Uma tradução ou um título muito diferente pode aparecer como fora do acervo. As cartas, os processos e os jornais não têm selo: aparecem com o tipo.`}</p>
+      <p className="text-xs text-muted mt-2">{tr`Vem das notas que dizem “apud”, “citado em”, “quoted in” e semelhantes. Clique em uma linha para ler o trecho e a nota.`}</p>
     </>
   );
 }

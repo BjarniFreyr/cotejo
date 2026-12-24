@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { tr } from '../lang';
 import type { Citation, DocumentInfo, Place } from '../types';
 import { COLOURS, before, citedKey } from './text';
 
@@ -27,14 +28,14 @@ export function Outline({ doc, citations, page, onGo }: { doc: DocumentInfo; cit
   }, [doc, citations]);
   const current = entries.reduce((found, o, i) => (o.page_num <= page ? i : found), -1);
 
-  if (!entries.length) return <p className="text-muted text-xs p-3">Este arquivo não traz sumário.</p>;
+  if (!entries.length) return <p className="text-muted text-xs p-3">{tr`Este arquivo não traz sumário.`}</p>;
   return (
-    <nav aria-label="Sumário" className="py-1">
+    <nav aria-label={tr`Sumário`} className="py-1">
       {entries.map((o, i) => {
         const most = Math.max(1, ...o.bars);
         return (
           <button key={i} className={`row flex w-full items-center gap-2 text-left text-xs py-1 pr-2 ${i === current ? 'bg-raised text-white' : 'text-muted'}`} style={{ paddingLeft: `${o.level * 0.6}rem` }}
-            aria-current={i === current || undefined} onClick={() => onGo(o.page_num, o.offset)} title={`${o.title}: ${o.count} ${o.count === 1 ? 'citação' : 'citações'}`}>
+            aria-current={i === current || undefined} onClick={() => onGo(o.page_num, o.offset)} title={`${o.title}: ${o.count} ${o.count === 1 ? tr`citação` : tr`citações`}`}>
             <span className="flex-1 truncate">{o.title}</span>
             {o.count > 0 && (
               <svg width="36" height="12" aria-hidden className="shrink-0">
@@ -84,10 +85,10 @@ export function Strip({ doc, citations, selected, page, onGo }: { doc: DocumentI
     const r = e.currentTarget.getBoundingClientRect();
     return line.placeAt(Math.min(0.9999, Math.max(0, (e.clientX - r.left) / r.width)) * line.total);
   };
-  const name = (at: number) => { const p = doc.pages[at - 1]; return doc.format === 'epub' ? chapters.filter((c) => c.page_num <= at).pop()?.title ?? `Parte ${at}` : p.printed_page ? `p. ${p.printed_page}` : `p. ${at} do PDF`; };
+  const name = (at: number) => { const p = doc.pages[at - 1]; return doc.format === 'epub' ? chapters.filter((c) => c.page_num <= at).pop()?.title ?? tr`Parte ${at}` : p.printed_page ? `p. ${p.printed_page}` : tr`p. ${at} do PDF`; };
   return (
-    <div className="border-t border-line px-3 py-1.5" title="Clique para ir a esse ponto do livro">
-      <svg viewBox="0 0 1000 40" preserveAspectRatio="none" className="w-full h-10 cursor-pointer block" role="img" aria-label="Distribuição das citações pelo livro"
+    <div className="border-t border-line px-3 py-1.5" title={tr`Clique para ir a esse ponto do livro`}>
+      <svg viewBox="0 0 1000 40" preserveAspectRatio="none" className="w-full h-10 cursor-pointer block" role="img" aria-label={tr`Distribuição das citações pelo livro`}
         onClick={(e) => onGo(...place(e))} onMouseMove={(e) => { e.currentTarget.parentElement!.title = name(place(e)[0]); }}>
         <rect x={x([page, 0])} width={Math.max(3, x([page + 1, 0]) - x([page, 0]))} y="0" height="40" fill="#fff" opacity="0.25" />
         {chapters.map((c, i) => <rect key={i} x={x([c.page_num, c.offset])} width="0.8" y="0" height="40" fill="var(--color-line)" />)}

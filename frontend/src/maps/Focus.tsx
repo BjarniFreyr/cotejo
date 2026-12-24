@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { EvidenceButton } from '../components/Evidence';
+import { tr } from '../lang';
 import { href } from '../route';
 import { FocusMap, MapPassage, pageLabel, STANCES } from '../types';
 import { Empty, Loading, saveSvg, Stance, useData } from '../ui';
@@ -8,10 +9,10 @@ import { cut, Hint, INK, LINE, MUTED, Passages, pressable, shortWork, SURFACE, s
 
 const H = 640;
 const RINGS = [
-  { key: 'note', label: 'na mesma nota', r: 95 },
-  { key: 'paragraph', label: 'no mesmo parágrafo', r: 160 },
-  { key: 'same', label: 'a mesma obra, no resto do livro', r: 222 },
-  { key: 'elsewhere', label: 'a mesma obra, em outros livros', r: 282 },
+  { key: 'note', label: tr`na mesma nota`, r: 95 },
+  { key: 'paragraph', label: tr`no mesmo parágrafo`, r: 160 },
+  { key: 'same', label: tr`a mesma obra, no resto do livro`, r: 222 },
+  { key: 'elsewhere', label: tr`a mesma obra, em outros livros`, r: 282 },
 ] as const;
 const color = (p: MapPassage) => (STANCES[p.stance] ?? STANCES.cites).color;
 /** An archive or a province has no surname. */
@@ -29,7 +30,7 @@ export function Focus() {
     if (event || !work) return;
     let mine = true;
     setProblem('');
-    api.focusStart(work).then(({ event_id }) => mine && (event_id ? change({ c: event_id }) : setProblem('Esta obra ainda não tem citações lidas.')), (e) => mine && setProblem(e.message));
+    api.focusStart(work).then(({ event_id }) => mine && (event_id ? change({ c: event_id }) : setProblem(tr`Esta obra ainda não tem citações lidas.`)), (e) => mine && setProblem(e.message));
     return () => { mine = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event, work]);
@@ -39,9 +40,9 @@ export function Focus() {
     <>
       <div className="flex flex-wrap items-center gap-4 mb-4 text-xs text-muted">
         <WorkPicker value={shown?.work.id ?? work} onPick={(obra) => change({ obra, c: null, s: null }, true)} />
-        {shown && <span>Para partir de outra citação, use “Pôr em foco” no Leitor ou em qualquer mapa.</span>}
+        {shown && <span>{tr`Para partir de outra citação, use “Pôr em foco” no Leitor ou em qualquer mapa.`}</span>}
       </div>
-      {!event && !work ? <Empty title="Escolha uma obra ou uma citação">O mapa põe uma citação no centro e, em volta, as que estão na mesma nota, no mesmo parágrafo e as da mesma obra citada.</Empty>
+      {!event && !work ? <Empty title={tr`Escolha uma obra ou uma citação`}>{tr`O mapa põe uma citação no centro e, em volta, as que estão na mesma nota, no mesmo parágrafo e as da mesma obra citada.`}</Empty>
         : problem ? <Empty title={problem} /> : !shown || shown.centre.id !== event ? <Loading error={error} /> : <Drawing key={event} data={shown} />}
     </>
   );
@@ -68,14 +69,14 @@ function Drawing({ data }: { data: FocusMap }) {
   const elsewhere = data.elsewhere.find((w) => `w${w.id}` === chosen);
 
   return (
-    <WithPanel panel={elsewhere ? <Passages title={`${shortWork(elsewhere)} também cita`} note={about(centre)} ids={elsewhere.ids} onBack={() => choose(null)} back="Voltar" /> : <Reading data={data} over={over} onOver={setOver} onFocus={refocus} />}>
+    <WithPanel panel={elsewhere ? <Passages title={tr`${shortWork(elsewhere)} também cita`} note={about(centre)} ids={elsewhere.ids} onBack={() => choose(null)} back={tr`Voltar`} /> : <Reading data={data} over={over} onOver={setOver} onFocus={refocus} />}>
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-3 py-2 border-b border-line text-xs text-muted">
           {['builds_on', 'criticizes', 'evidence', 'cites'].map((s) => <Stance key={s} value={s} />)}
-          <span>No anel da mesma obra, a ordem é a do livro, no sentido do relógio.</span>
-          <button className="btn ml-auto" onClick={() => saveSvg(svg.current!, `citacao-em-foco-${centre.id}`)}>Salvar SVG</button>
+          <span>{tr`No anel da mesma obra, a ordem é a do livro, no sentido do relógio.`}</span>
+          <button className="btn ml-auto" onClick={() => saveSvg(svg.current!, tr`citacao-em-foco-${centre.id}`)}>{tr`Salvar SVG`}</button>
         </div>
-        <Hint>{pointed ? pointed.passage ? <><b className="text-[#e8ecf3]">{cut(about(pointed.passage), 130)}</b>, {pageLabel(pointed.passage)}. {cut(pointed.passage.quote_passage, 180)}</> : <><b className="text-[#e8ecf3]">{pointed.work!.author}, {cut(pointed.work!.title, 100)}</b>: {times(pointed.work!.ids.length)} da mesma obra.</> : 'Aponte para um ponto para ler o começo. Clique para pôr essa citação no centro.'}</Hint>
+        <Hint>{pointed ? pointed.passage ? <><b className="text-[#e8ecf3]">{cut(about(pointed.passage), 130)}</b>, {pageLabel(pointed.passage)}. {cut(pointed.passage.quote_passage, 180)}</> : <><b className="text-[#e8ecf3]">{pointed.work!.author}, {cut(pointed.work!.title, 100)}</b>{tr`: ${times(pointed.work!.ids.length)} da mesma obra.`}</> : tr`Aponte para um ponto para ler o começo. Clique para pôr essa citação no centro.`}</Hint>
         <div ref={ref} className="overflow-x-auto">
           {width > 0 && (
             <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="Inter Variable, sans-serif" fontSize="11">
@@ -97,7 +98,7 @@ function Drawing({ data }: { data: FocusMap }) {
                 </g>
               ))}
               <g pointerEvents="none" paintOrder="stroke" stroke={SURFACE} strokeWidth={3} strokeLinejoin="round">
-                {rings.map((ring) => <text key={ring.key} x={cx} y={cy - ring.r - 8} textAnchor="middle" fill={MUTED} fontSize="10.5">{ring.label}{ring.points.length > 1 ? ` (${ring.points.length})` : ring.points.length ? '' : ': nenhuma'}</text>)}
+                {rings.map((ring) => <text key={ring.key} x={cx} y={cy - ring.r - 8} textAnchor="middle" fill={MUTED} fontSize="10.5">{ring.label}{ring.points.length > 1 ? ` (${ring.points.length})` : ring.points.length ? '' : tr`: nenhuma`}</text>)}
                 {points.filter((p) => p.key === over || (p.ring.key === 'same' ? p.ring.points.length <= 14 : p.ring.points.length <= 12)).map((p) => {
                   const right = Math.cos(p.angle) >= 0;
                   const text = p.work ? `${shortWork(p.work)} (${p.work.ids.length})` : p.ring.key === 'same' ? pageLabel(p.passage!) : cut(who(p.passage!), 18);
@@ -137,19 +138,19 @@ function Reading({ data, over, onOver, onFocus }: { data: FocusMap; over: number
     <>
       <p className="text-xs text-muted">{data.work.author}, {data.work.title}</p>
       <h2 className="title mt-1">{about(p)}</h2>
-      <div className="flex items-center gap-3 my-2"><a className="link" href={href('leitor', p.work_id, { c: p.id })}>Abrir no Leitor, {pageLabel(p)}</a><Stance value={p.stance} /></div>
-      <p className="quote"><span className="text-muted">{p.context_before && `${p.context_before} `}</span>{p.quote_passage || <span className="text-muted">Sem trecho extraído.</span>}<span className="text-muted">{p.context_after && ` ${p.context_after}`}</span></p>
+      <div className="flex items-center gap-3 my-2"><a className="link" href={href('leitor', p.work_id, { c: p.id })}>{tr`Abrir no Leitor, ${pageLabel(p)}`}</a><Stance value={p.stance} /></div>
+      <p className="quote"><span className="text-muted">{p.context_before && `${p.context_before} `}</span>{p.quote_passage || <span className="text-muted">{tr`Sem trecho extraído.`}</span>}<span className="text-muted">{p.context_after && ` ${p.context_after}`}</span></p>
       {p.note_text && <p className="text-xs text-muted border-l-2 border-line pl-2.5 mt-3">{cut(p.note_text, 700)}</p>}
       <div className="flex items-center gap-3 mt-3">
         <EvidenceButton eventId={p.id} />
-        <a className="link text-xs" href={href('mapas', 'livro', { obra: p.work_id, por: p.cited_kind === 'work' ? null : 'primary' })}>Mapa do livro</a>
+        <a className="link text-xs" href={href('mapas', 'livro', { obra: p.work_id, por: p.cited_kind === 'work' ? null : 'primary' })}>{tr`Mapa do livro`}</a>
       </div>
-      {list('Na mesma nota', data.note)}
-      {list('No mesmo parágrafo', data.paragraph)}
-      {list('A mesma obra, no resto do livro', data.same, true)}
+      {list(tr`Na mesma nota`, data.note)}
+      {list(tr`No mesmo parágrafo`, data.paragraph)}
+      {list(tr`A mesma obra, no resto do livro`, data.same, true)}
       {data.elsewhere.length > 0 && (
         <section className="mt-4">
-          <h3 className="font-semibold text-xs mb-1">A mesma obra, em outros livros</h3>
+          <h3 className="font-semibold text-xs mb-1">{tr`A mesma obra, em outros livros`}</h3>
           {data.elsewhere.map((w) => <button key={w.id} className={`row w-full text-left text-xs px-1.5 py-1 ${over === `w${w.id}` ? 'bg-raised' : ''}`} onMouseEnter={() => onOver(`w${w.id}`)} onMouseLeave={() => onOver('')} onClick={() => choose(`w${w.id}`)}>{shortWork(w)}, {cut(w.title, 60)} <span className="text-muted">{w.ids.length}×</span></button>)}
         </section>
       )}

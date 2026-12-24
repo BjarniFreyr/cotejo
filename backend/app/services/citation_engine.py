@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, AsyncIterator, Dict, List, Optional, Set, Tuple
 
 from app.db import db_session
+from app.language import current, of, say
 from app.services.llm_provider import ai_enabled, get_settings, stream_llm
 from app.services.pages import page_ref
 
@@ -760,10 +761,13 @@ def get_citation_ledger(
     }
 
 
-MEMO_SYSTEM = (
+MEMO_SYSTEM = {"pt": (
     "Você resume, em português, dados de citação de um acervo de história. Use só os dados recebidos, "
     "sem acrescentar obras, datas ou interpretações que não estejam neles. Markdown curto."
-)
+), "en": (
+    "You summarise, in English, citation data from a library of history. Use only the data you are given, "
+    "without adding works, dates or interpretations that are not in them. Short Markdown."
+)}
 
 
 def _memo_data(conn: sqlite3.Connection, kind: str, source_id: int, target_id: Optional[int]) -> Tuple[str, str]:
@@ -775,17 +779,17 @@ def _memo_data(conn: sqlite3.Connection, kind: str, source_id: int, target_id: O
         lines += [f"- {p['name']}: {a} cita {p['a_events']}x, {b} cita {p['b_events']}x" for p in sh["shared_persons"][:12]]
         lines += [f"Só {a} cita: {', '.join(p['name'] for p in sh['only_a'][:10])}"]
         lines += [f"Só {b} cita: {', '.join(p['name'] for p in sh['only_b'][:10])}"]
-        return f"{a} e {b}: o que citam em comum", "\n".join(lines)
+        return say("{} e {}: o que citam em comum", a, b), "\n".join(lines)
     if kind == "citation_memo":
         ledger = get_citation_ledger(conn, source_id, target_id)
         lines = []
         for w in ledger["works_by_importance"][:8]:
             lines.append(f"- {w['title']} ({w['year']}), {w['events_count']} citações")
             lines += [f"  {page_ref(p)}: {p['quote']}" for p in w["passages"]]
-        return f"{ledger['source']['name']} cita {ledger['target_name']}", "\n".join(lines)
+        return say("{} cita {}", ledger["source"]["name"], ledger["target_name"]), "\n".join(lines)
     uni = get_citation_universe(conn, source_id)
     lines = [f"- {n['name']}: {n['events']} citações; obra principal: {n['top_work_title']}" for n in uni["nodes"][:20]]
-    return f"Quem {uni['thinker']['name']} cita", "\n".join(lines)
+    return say("Quem {} cita", uni["thinker"]["name"]), "\n".join(lines)
 
 
 async def stream_memo(kind: str, source_id: int, target_id: Optional[int] = None) -> AsyncIterator[Dict[str, Any]]:
@@ -793,10 +797,10 @@ async def stream_memo(kind: str, source_id: int, target_id: Optional[int] = None
         cfg = get_settings(conn)
         title, data = _memo_data(conn, kind, source_id, target_id)
     if not ai_enabled(cfg):
-        yield {"type": "error", "detail": "Ligue a IA nas configurações para gerar resumos."}
+        yield {"type": "error", "detail": say("Ligue a IA nas configurações para gerar resumos.")}
         return
-    memo = {"type": "error", "detail": "A IA não devolveu texto."}
-    async for ev in stream_llm(cfg, MEMO_SYSTEM, f"{title}\n\nDados:\n{data}", "Resumo"):
+    memo = {"type": "error", "detail": say("A IA não devolveu texto.")}
+    async for ev in stream_llm(cfg, MEMO_SYSTEM[current()], f"{title}\n\n{of('Dados', 'Data')}:\n{data}", "Resumo"):
         if ev["type"] != "llm_done":
             yield ev
         elif ev["text"]:

@@ -488,6 +488,33 @@ def _pitch(lines: List[Line]) -> float:
     return median(steps) if steps else 0
 
 
+STAR_RE = re.compile(r"\W?[*†‡]{1,3}\s?(?=[^\W\d_]|[“\"‘'(])")
+
+
+def may_be_starred(page: Page) -> bool:
+    """Whether a page may have a note called by an asterisk that is still in its text, as in the works read before they were known."""
+    if not re.search(rf"(?m)^{STAR_RE.pattern}", page.text):
+        return False
+    lines = lines_of(page)
+    found = _starred([page], {page.num: lines}, text_size(lines))
+    return any(not any(a <= start < b for a, b in page.holes) for start, _ in found[page.num])
+
+
+def _starred(pages: Sequence[Page], lines: Dict[int, List[Line]], size: float) -> Dict[int, List[Tuple[int, int]]]:
+    """
+    The notes called by an asterisk, as those of thanks or of a translator, by page. They have no number to be counted, and are
+    only taken out of the text: a sentence that goes on to the next page must not go through them.
+    """
+    found: Dict[int, List[Tuple[int, int]]] = defaultdict(list)
+    for p in pages:
+        on_page = lines[p.num]
+        for a, b in _foot_zones(on_page, size):
+            first = next((i for i in range(a, b) if STAR_RE.match(on_page[i].text)), None)
+            if first is not None and any(re.search(r"[^\W_]\W{0,2}[*†‡]", line.text) for line in on_page[:first]):
+                found[p.num].append((on_page[first].start, on_page[b - 1].end))
+    return found
+
+
 def _footnotes(pages: Sequence[Page], lines: Dict[int, List[Line]], size: float) -> List[Note]:
     zoned: List[Line] = []
     zones: List[Tuple[int, int]] = []  # intervals of `zoned`
@@ -843,8 +870,9 @@ def find_notes(pages: Sequence[Page], outline: Sequence[Sequence[Any]], eyes: Op
         for page, start, end in note.parts:
             begin = pages[page - 1].text.rfind("\n", 0, start) + 1  # with its number
             pages[page - 1].holes.append((begin, end))
+    starred = _starred(pages, text_of, size) if size else {}
     for p in pages:
-        p.holes = _joined(p.holes)
+        p.holes = _joined([*p.holes, *starred.get(p.num, [])])
 
     text_lines = {p.num: [line for line in body[p.num] if not any(a <= line.start < b for a, b in p.holes)] for p in pages}
     symbols = sum(len(SYMBOLS_RE.findall(line.text)) for on_page in text_lines.values() for line in on_page) >= 20
@@ -881,7 +909,7 @@ def find_notes(pages: Sequence[Page], outline: Sequence[Sequence[Any]], eyes: Op
         if not _convincing(system, found, len(pages)):
             if system[0].kind == "footnote":
                 for p in pages:  # it was not a note after all, so it goes back to the text
-                    p.holes = [h for h in p.holes if any(a[0] <= p.num <= b[0] for a, b, _ in blocks)]
+                    p.holes = _joined([h for h in p.holes if any(a[0] <= p.num <= b[0] for a, b, _ in blocks)] + starred.get(p.num, []))
             continue
         running = running or flow(pages)
         for n, note in enumerate(system):

@@ -2,7 +2,7 @@
 # opens it in the browser. If it is already running, only opens the browser.
 # Text shown here has no accents: PowerShell 5.1 reads a file without BOM as ANSI.
 $Url = "http://127.0.0.1:8000/"
-$Host.UI.RawUI.WindowTitle = "Cotejo (feche esta janela para encerrar)"
+$Host.UI.RawUI.WindowTitle = "Cotejo (close this window to stop / feche para encerrar)"
 
 $Answers = {
     param($Url)
@@ -31,4 +31,4 @@ $null = Start-Job -ArgumentList $Url, $Answers.ToString() -ScriptBlock {
 try { & (Join-Path $PSScriptRoot "start.ps1") } catch { Write-Host $_ -ForegroundColor Red }
 
 # Only reached when the server stopped by itself: keep the error on the screen.
-Read-Host "O Cotejo parou. Enter fecha esta janela"
+Read-Host "Cotejo stopped: Enter closes this window / O Cotejo parou: Enter fecha esta janela"

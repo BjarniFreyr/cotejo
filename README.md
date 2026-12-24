@@ -1,63 +1,76 @@
-# Cotejo
+<h1><img src="frontend/public/icon-192.png" alt="" width="44" align="top"> Cotejo</h1>
 
-Bancada de leitura e análise de citações para quem pesquisa em história. Lê os livros e artigos do seu acervo, extrai quem cada um cita, em que página e com que trecho, e ajuda a transformar isso em argumento. Roda no seu computador, e a interface é em português.
+<p align="center"><img src="docs/cotejo.jpg" alt="Cotejo: the Reader, with the citations marked in the text beside the note of each, and over it the codes, the library network and the map of a book"></p>
 
-*A local-only workbench for reading and citation analysis, made for historians: it extracts footnote, author-date and numeric citations from PDFs and EPUBs, without AI, and maps who cites whom. The interface is in Portuguese.*
+A workbench for reading and citation analysis, made for research in history. It reads the books and articles of your library, extracts whom each one cites, on what page and in what passage, and helps turn that into an argument. It runs on your own computer, without AI, and the interface is in **English** or **Brazilian Portuguese**.
 
-- **Biblioteca:** obras, autores e conjuntos de leitura. Importa coleções do Zotero, PDF, BibTeX e referências do OpenAlex.
-- **Leitor:** o PDF ou o EPUB com cada citação marcada no texto, ao lado da nota e dos destaques do Zotero. Ali se confirma, corrige ou cria uma citação, e se destaca e codifica o texto.
-- **Códigos:** os temas que você dá aos destaques, com cores e memorandos.
-- **Mapas:** quem cita quem, comparação entre autores, linha do tempo, correntes historiográficas, vocabulário e fontes primárias.
-- **Dissertação:** perguntas ao acervo, lacunas, fichamento em `.docx`, hipóteses com trechos a favor e contra, conferência de citações e referências (ABNT) e uma visão de todos os capítulos juntos.
+*Cotejo* is Portuguese for setting texts side by side to compare them.
 
-## Antes de usar
+- **Library:** works, authors and reading sets. Imports Zotero collections, PDF, BibTeX and references from OpenAlex.
+- **Reader:** the PDF or EPUB with each citation marked in the text, beside its note and your Zotero highlights. There you confirm, correct or add a citation, and highlight and code the text.
+- **Codes:** the themes you give to the highlights, with colours and memos.
+- **Maps:** who cites whom, authors compared, a timeline, historiographical currents, vocabulary and primary sources.
+- **Dissertation:** questions to the library, gaps, excerpts in `.docx`, hypotheses with passages for and against, the checking of citations and references (ABNT, the Brazilian norm) and a view of all the chapters together.
 
-É um projeto pessoal, feito para uma pesquisa e publicado como está. As citações são extraídas por regras e **contêm erros**: confira no Leitor antes de citar.
+The library in the picture is invented.
 
-Só foi testado no Windows, com o Zotero 10.
+## Before you use it
 
-## Instalar e abrir
+This is a personal project, made for one piece of research and published as it is. Citations are extracted by rules, from footnotes, endnotes, author-date and numeric systems, and **they contain errors**: check them in the Reader before you cite.
 
-Você precisa do [uv](https://docs.astral.sh/uv/), para o Python, e do [bun](https://bun.sh/), para a interface. Baixe o projeto e, no PowerShell, na pasta dele:
+It has only been tested on Windows, with Zotero 10.
+
+## Install and open
+
+You need [uv](https://docs.astral.sh/uv/), for Python, and [bun](https://bun.sh/), for the interface. Download the project and, in PowerShell, in its folder:
 
 ```powershell
 .\start.ps1
 ```
 
-Na primeira vez, o programa instala o que falta e monta a interface. Depois, abra http://127.0.0.1:8000/. Se o Windows não deixar rodar o arquivo, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
+The first time, the program installs what is missing and builds the interface. Then open http://127.0.0.1:8000/. If Windows does not let the file run, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
 
-Para abrir com um clique, faça um atalho para `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<pasta do projeto>\abrir.ps1"`.
+To open it with one click, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`.
 
-O acervo começa vazio e fica em `data\meu_acervo.db`. Para usar outro: `.\start.ps1 -DbName outro.db`. Quando uma versão nova muda o formato do banco, uma cópia do anterior vai antes para `data\backups`.
+The library starts empty and is kept in `data\meu_acervo.db`. To use another: `.\start.ps1 -DbName other.db`. When a new version changes the format of the database, a copy of the old one goes first to `data\backups`.
 
-## Seus dados
+## Language
 
-- **O programa só atende neste computador.** Suas obras, notas e capítulos não saem dele. A única consulta à internet é a importação pelo OpenAlex, quando você pede.
-- **Zotero:** o programa lê os arquivos onde estão e nunca mexe neles nem no banco do Zotero. A única coisa que ele muda lá são os destaques que você faz, altera ou codifica no Leitor, e quem grava é o próprio Zotero, depois de pedir sua permissão.
-- **Inteligência artificial:** vem desligada e nada depende dela. Em Configurações dá para ligar um modelo local do [Ollama](https://ollama.com/).
+An empty library opens in the language of your browser: Portuguese if that is what it asks for first, and English otherwise. To change it, open **Settings** (**Configurações**, in Portuguese) and choose under *Language · Idioma*.
 
-## O que não funciona sozinho
+The choice changes the interface, the messages, the `.docx` and CSV files and what is asked of the AI, if you turn it on. CSV files follow it too: `;` and a decimal comma in Portuguese, `,` and a decimal point in English. Your works, codes and notes stay as they are, and references are always written in the ABNT norm.
 
-Duas telas dependem de outros programas do autor. Sem eles, elas avisam que não os encontraram, e o resto funciona normalmente:
+The works themselves can be in any language: no rule for finding citations depends on it.
 
-- **Tablet**, que manda obras para um leitor de Android: precisa do [cotejo-android](https://github.com/gsteiners/cotejo-android) em uma pasta ao lado desta, com esse nome, e de uma conta no Koofr.
-- **MAXQDA**, que leva obras codificadas para um projeto do MAXQDA: o programa que faz isso ainda não foi publicado.
+## Your data
 
-## Origem e créditos
+- **The program only answers on this computer.** Your works, notes and chapters do not leave it. The only request to the internet is the OpenAlex import, when you ask for it.
+- **Zotero:** the program reads the files where they are and never touches them or Zotero's database. The one thing it changes there are the highlights you make, change or code in the Reader, and it is Zotero itself that writes them, after asking for your permission.
+- **Artificial intelligence:** it comes turned off, and nothing depends on it. In Settings you can turn on a local [Ollama](https://ollama.com/) model.
 
-- O código partiu de [qqap/stacks-referee](https://github.com/qqap/stacks-referee), sob licença MIT, e ainda usa parte dele. Os primeiros commits deste repositório são os do projeto original.
-- A ideia vem do Stacks e do The Referee, de Evgeny Morozov, que não tem relação com este projeto.
-- Foi desenvolvido com o [Claude Code](https://claude.com/claude-code).
+## What does not work by itself
 
-## Licença
+Two screens depend on other programs by the author. Without them, the screens say that they were not found, and the rest works as usual:
 
-[AGPL-3.0](LICENSE): você pode usar, mudar e distribuir, desde que mantenha o código aberto sob a mesma licença. A leitura de PDF usa o [PyMuPDF](https://github.com/pymupdf/PyMuPDF), também AGPL. As partes que vêm do projeto original continuam sob a [licença MIT](LICENSES/MIT-stacks-referee.txt) do seu autor.
+- **Tablet**, which sends works to a reader for Android: it needs [cotejo-android](https://github.com/gsteiners/cotejo-android) in a folder beside this one, with that name, and a Koofr account.
+- **MAXQDA**, which takes coded works to a MAXQDA project: the program that does it has not been published yet.
 
-## Para desenvolver
+## Origin and credits
+
+- The code began as [qqap/stacks-referee](https://github.com/qqap/stacks-referee), under the MIT licence, and still uses part of it. The first commits of this repository are those of the original project.
+- The idea comes from Stacks and The Referee, by Evgeny Morozov, who has no connection with this project.
+- It was developed with [Claude Code](https://claude.com/claude-code).
+
+## Licence
+
+[AGPL-3.0](LICENSE): you may use, change and distribute it, as long as you keep the code open under the same licence. PDFs are read with [PyMuPDF](https://github.com/pymupdf/PyMuPDF), also AGPL. The parts that come from the original project remain under the [MIT licence](LICENSES/MIT-stacks-referee.txt) of its author.
+
+## Development
 
 ```powershell
-cd backend; uv run python -m unittest        # testes, em uma pasta temporária
-cd frontend; bun run dev                     # interface na porta 5173, com o servidor aberto na 8000
+cd backend; uv run python -m unittest        # tests, in a temporary folder
+cd frontend; bun run lang                    # every text of the interface has its English
+cd frontend; bun run dev                     # interface on port 5173, with the server open on 8000
 ```
 
-A organização do código está em [CLAUDE.md](CLAUDE.md).
+How the code is organised is in [CLAUDE.md](CLAUDE.md).

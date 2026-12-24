@@ -1,14 +1,15 @@
 import { KeyboardEvent, PointerEvent, useRef, useState } from 'react';
+import { tr } from '../lang';
 
 /**
  * What a line in the Reader divides. The panels beside the document have a width in pixels, and the document never gets less than
  * `DOCUMENT`, whatever they ask for. The second view of the document takes a share of the first, in percentage, as both change with the window.
  */
 const PANELS = {
-  left: { usual: 240, min: 180, max: 420, key: 'cotejo.painel.esquerdo', label: 'Largura do sumário' },
-  right: { usual: 368, min: 280, max: 640, key: 'cotejo.painel.direito', label: 'Largura do painel' },
-  beside: { usual: 50, min: 240, max: Infinity, key: 'cotejo.divisao.lado', label: 'Largura da segunda vista' },
-  below: { usual: 50, min: 140, max: Infinity, key: 'cotejo.divisao.embaixo', label: 'Altura da segunda vista' },
+  left: { usual: 240, min: 180, max: 420, key: 'cotejo.painel.esquerdo', label: tr`Largura do sumário` },
+  right: { usual: 368, min: 280, max: 640, key: 'cotejo.painel.direito', label: tr`Largura do painel` },
+  beside: { usual: 50, min: 240, max: Infinity, key: 'cotejo.divisao.lado', label: tr`Largura da segunda vista` },
+  below: { usual: 50, min: 140, max: Infinity, key: 'cotejo.divisao.embaixo', label: tr`Altura da segunda vista` },
 };
 type Side = keyof typeof PANELS;
 /** Where the second view of the document is. */
@@ -87,7 +88,7 @@ export function Splitter({ side, width, second = null, onChange }: { side: Side;
   const range = isShare(side) ? { min: 0, max: 100 } : PANELS[side];
   return (
     <div role="separator" aria-orientation={flat ? 'horizontal' : 'vertical'} aria-label={PANELS[side].label} aria-valuenow={Math.round(width)} aria-valuemin={range.min} aria-valuemax={range.max} tabIndex={0}
-      className={`group touch-none select-none flex justify-center ${flat ? 'cursor-row-resize flex-col' : 'cursor-col-resize'} ${isShare(side) ? '' : 'max-lg:hidden'}`} title="Arraste para mudar o tamanho. Dois cliques voltam ao padrão."
+      className={`group touch-none select-none flex justify-center ${flat ? 'cursor-row-resize flex-col' : 'cursor-col-resize'} ${isShare(side) ? '' : 'max-lg:hidden'}`} title={tr`Arraste para mudar o tamanho. Dois cliques voltam ao padrão.`}
       onMouseDown={(e) => e.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={(e) => { drag.current = null; show(e.currentTarget, sizeOf(side, width)); }}
       onDoubleClick={() => onChange(side, PANELS[side].usual)} onKeyDown={key}>
       <span className={`bg-line group-hover:bg-accent group-active:bg-accent ${flat ? 'h-px group-hover:h-[3px] group-active:h-[3px]' : 'w-px group-hover:w-[3px] group-active:w-[3px]'}`} />

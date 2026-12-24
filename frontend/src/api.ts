@@ -1,5 +1,7 @@
+import { tr } from './lang';
+
 import type {
-  AgesMap, ApudMap, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, NetworkMap, Note, Outbox, PageContent, People, Place, Reading, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -15,11 +17,11 @@ async function send(url: string, method: string, body?: unknown, signal?: AbortS
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new Error('O programa não respondeu. Veja se a janela do start.ps1 continua aberta.');
+    throw new Error(tr`O programa não respondeu. Veja se a janela do start.ps1 continua aberta.`);
   }
   if (!res.ok) {
     const { detail } = await res.json().catch(() => ({ detail: null }));
-    throw new Error(typeof detail === 'string' ? detail : `O pedido falhou (erro ${res.status}).`);
+    throw new Error(typeof detail === 'string' ? detail : tr`O pedido falhou (erro ${res.status}).`);
   }
   return res;
 }
@@ -44,7 +46,10 @@ async function stream(url: string, body: unknown, onEvent: (ev: StreamEvent) => 
 
 export const api = {
   bootstrap: (collection: string) => call<Bootstrap>(`/api/bootstrap?${query({ collection })}`),
-  works: (params: Record<string, string | number | boolean | null>) => call<{ items: Work[]; types: string[]; author_ids: number[] }>(`/api/works?${query(params)}`),
+  works: (params: Record<string, string | number | boolean | null>) => call<{ items: Work[]; types: string[]; author_ids: number[]; also?: string[]; suggestion?: string; broader?: string }>(`/api/works?${query(params)}`),
+  /** Every passage of a work that answers to the search of the library. */
+  foundIn: (id: number, asked: { q: string; place: FoundPlace; wide: boolean }) => call<{ marks: FoundHit[]; pages: FoundHit[]; left_out: number }>(`/api/works/${id}/found?${query(asked)}`),
+  prepareSearch: () => call('/api/search/ready'),
   work: (id: number) => call<WorkDetail>(`/api/works/${id}`),
   star: (id: number) => call(`/api/works/${id}/star`, 'POST'),
   highlights: (id: number) => call<{ items: Highlight[]; undoable: HighlightEdit | null }>(`/api/works/${id}/highlights`),

@@ -12,7 +12,7 @@ import re
 import zlib
 from array import array
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
@@ -270,10 +270,24 @@ def passage_text(pages: Sequence[Page], start: Position, end: Position) -> str:
 # --------------------------------------------------------------------------- printed numbers, running heads
 
 
-def _edges(text: str) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]:
-    """The first two lines and the last two, as intervals."""
-    lines = [m.span() for m in re.finditer(r"[^\n]+", text)]
-    return lines[:2], lines[-2:][::-1] if len(lines) > 4 else []
+HEAD_LINES = 5  # a running head or foot may have so many; the number of the page is in the two outer ones
+
+SIDE_LINES = 3
+
+
+def _runs_sideways(page: Page, start: int, end: int) -> bool:
+    """Whether a line goes up or down the page, as the mark a site leaves on the side of what is downloaded."""
+    long = [w for w in page.words if start <= w.start < end and w.end - w.start > 3]
+    return bool(long) and sum(w.y1 - w.y0 > 1.5 * (w.x1 - w.x0) for w in long) > 0.6 * len(long)
+
+
+def _edges(page: Page) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]:
+    """The first lines and the last ones, from the edge inwards, as intervals: the same ones in a page of a few lines. What is written on the side of the page is not among them."""
+    every = [m.span() for m in re.finditer(r"[^\n]+", page.text)]
+    lines = [line for line in every if not _runs_sideways(page, *line)]
+    if len(every) - len(lines) > SIDE_LINES or len(lines) < 0.5 * len(every):  # a wide table, or the names in a chart
+        lines = every
+    return lines[:HEAD_LINES], lines[::-1][:HEAD_LINES] if len(lines) <= 4 else lines[:1:-1][:HEAD_LINES]
 
 
 def _numbers(line: str) -> List[int]:
@@ -290,10 +304,10 @@ def number_pages(pages: Sequence[Page], labels: Sequence[str] = ()) -> None:
     Pages without a number, such as the first of a chapter, get theirs from the count. `labels` are the ones
     written in the PDF file, used where nothing is printed and they do not contradict what is.
     """
-    edges = [_edges(p.text) for p in pages]
+    edges = [_edges(p) for p in pages]
     counts: Dict[int, List[int]] = defaultdict(list)  # printed number - index -> pages that agree
     for i, p in enumerate(pages):
-        for difference in {n - i for side in edges[i] for a, b in side for n in _numbers(p.text[a:b])}:
+        for difference in {n - i for side in (edges[i] if len(edges[i][0]) > 4 else edges[i][:1]) for a, b in side[:2] for n in _numbers(p.text[a:b])}:
             counts[difference].append(i)
     found: Dict[int, int] = {}
     support: Dict[int, int] = {}
@@ -337,22 +351,58 @@ def _is_note(line: str, printed: str, alike: Sequence[str]) -> bool:
     return all(not (m := re.match(r"\W*(\d{1,3})\b", other)) or m[1] != number[1] for other in alike)
 
 
+# What a journal prints once, at the foot of the first page of an article.
+COLOPHON_RE = re.compile(r"creative ?commons|open[ -]access|acesso aberto|acceso abierto|all rights reserved|todos os direitos reservados|©|\bISSN\b", re.I)
+
+
+def _colophon(page: Page, end: int) -> int:
+    """Where the text ends, if what closes the page, after a gap, is the licence of the article and the like; or else `end`."""
+    boxes = []
+    for m in re.finditer(r"[^\n]+", page.text[:end]):
+        words = [w for w in page.words if m.start() <= w.start < m.end()]
+        if words and not _runs_sideways(page, *m.span()):
+            boxes.append((m.start(), min(w.y0 for w in words), max(w.y1 for w in words)))
+    for n in range(len(boxes) - 1, max(4, len(boxes) - 9), -1):
+        start, top, bottom = boxes[n]
+        if top - boxes[n - 1][2] > 0.8 * (bottom - top):  # the first gap from the foot up
+            return start - 1 if COLOPHON_RE.search(page.text[start:end]) else end
+    return end
+
+
 def _find_running_heads(pages: Sequence[Page], edges: Sequence[Any]) -> None:
     def words(i: int, line: Tuple[int, int]) -> str:
         return re.sub(r"[\W\d_]+", "", pages[i].text[slice(*line)]).lower()
 
     said = [[{words(i, line): pages[i].text[slice(*line)] for line in side} for side in edges[i]] for i in range(len(pages))]
+    often = [Counter(key for sides in said for key in sides[side]) for side in (0, 1)]
     for i, p in enumerate(pages):
+        lines = [m.span() for m in re.finditer(r"[^\n]+", p.text)]
+        level = {line for side in edges[i] for line in side}
+        # What is on the side of the page comes before or after everything else in the text.
+        while lines and lines[-1] not in level and _runs_sideways(p, *lines[-1]) and edges[i][0]:
+            p.body_end = max(lines.pop()[0] - 1, 0)
+        while lines and lines[0] not in level and _runs_sideways(p, *lines[0]) and edges[i][0]:
+            p.body_start = min(lines.pop(0)[1] + 1, len(p.text))
         for side in (0, 1):
-            for a, b in edges[i][side]:
+            # In a page of a few lines, such as the last one of a chapter, the last ones are hardly at its foot, and must be in much of the book.
+            for depth, (a, b) in enumerate(edges[i][side], 2 if side and len(edges[i][0]) <= 4 else 0):
+                if b <= p.body_start or a >= p.body_end:
+                    continue
                 line = p.text[a:b].strip()
                 key = words(i, (a, b))
-                numbered = p.printed and len(line) <= 90 and re.search(rf"^{re.escape(p.printed)}\b|\b{re.escape(p.printed)}$", line)
-                alike = [said[j][side][key] for j in range(max(0, i - 4), min(len(pages), i + 5)) if j != i and key in said[j][side]]
-                repeated = key and len(line) <= 120 and len(alike) >= 2
+                numbered = p.printed and (line == p.printed or depth < 2 and len(line) <= 90 and re.search(rf"^{re.escape(p.printed)}\b|\b{re.escape(p.printed)}$", line))
+                near = [j for j in range(max(0, i - 4), min(len(pages), i + 5)) if j != i]
+                alike = [said[j][side][key] for j in near if key in said[j][side]]
+                # Further in, a line that comes back on a few pages may be of the text: the day in a diary, `Ibid.`, the title of a table.
+                outer = depth < 2 and sum(any(words(j, at) == key for at in edges[j][side][:2]) for j in near) >= 2
+                # One the book has everywhere needs less, but at the foot it may be a note: `222 Ibidem`.
+                outer = outer or depth < 2 and len(alike) >= 1 and often[side][key] >= 0.1 * len(pages) and not (side == 1 and re.match(r"\W*\d", line))
+                repeated = key and len(line) <= 200 and (outer or len(alike) >= 2 and often[side][key] >= 0.3 * len(pages))
                 if not numbered and not repeated or side == 1 and _is_note(line, p.printed, alike):
                     break
                 if side == 0:
                     p.body_start = min(b + 1, len(p.text))
                 else:
                     p.body_end = max(a - 1, p.body_start)
+        if i < 3 and p.words:
+            p.body_end = max(_colophon(p, p.body_end), p.body_start)

@@ -1,6 +1,7 @@
 import { DependencyList, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { tr } from './lang';
 import { STANCES } from './types';
 
 /** Loads on mount and whenever `deps` change; answers that arrive out of order are ignored. */
@@ -45,7 +46,7 @@ export function useAction() {
 export const ErrorNote = ({ children }: { children: ReactNode }) => (children ? <p role="alert" className="error">{children}</p> : null);
 
 export function Loading({ error }: { error?: string }) {
-  return error ? <ErrorNote>{error}</ErrorNote> : <p className="text-muted p-4">Carregando…</p>;
+  return error ? <ErrorNote>{error}</ErrorNote> : <p className="text-muted p-4">{tr`Carregando…`}</p>;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
@@ -69,7 +70,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
       <div className="p-5">
         <div className="flex items-center mb-4">
           <h2 className="title flex-1">{title}</h2>
-          <button className="btn" onClick={() => ref.current!.close()}>Fechar</button>
+          <button className="btn" onClick={() => ref.current!.close()}>{tr`Fechar`}</button>
         </div>
         {children}
       </div>

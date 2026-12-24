@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useShared } from '../App';
+import { tr } from '../lang';
 import { CodePicker } from './CodePicker';
 import { Chip, Combine, above, find, nameOf } from './shared';
 
@@ -29,16 +30,16 @@ export function CodeChoice({ options, first, special = '', codes, every, combine
   if (!options.length && !codes.length && Object.keys(first).length === 1) return null;
   return (
     <>
-      <select className={`input ${className}`} aria-label="Código" title={codes.length === 1 ? pathOf(codes[0]) : undefined} value={codes.length > 1 ? MANY : codes[0] ?? special} onChange={(e) => pick(e.target.value)}>
+      <select className={`input ${className}`} aria-label={tr`Código`} title={codes.length === 1 ? pathOf(codes[0]) : undefined} value={codes.length > 1 ? MANY : codes[0] ?? special} onChange={(e) => pick(e.target.value)}>
         {Object.entries(first).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        {codes.length > 1 && <option value={MANY}>{codes.length} códigos</option>}
+        {codes.length > 1 && <option value={MANY}>{tr`${codes.length} códigos`}</option>}
         {codes.length === 1 && !known.has(codes[0]) && <option value={codes[0]}>{pathOf(codes[0])} (0)</option>}
         {options.map((o) => <option key={o.key} value={o.key}>{'\u00a0\u00a0\u00a0'.repeat(above(o.key).length)}{nameOf(o.path)} ({o.n})</option>)}
       </select>
       {codes.length > 1 && codes.map((k) => <Chip key={k} path={k} code={find(tree, k)} onRemove={() => set(codes.filter((x) => x !== k))} />)}
-      {codes.length > 0 && options.some((o) => !codes.includes(o.key)) && <button className="btn" title={combine ? 'Somar ou cruzar com outro código' : 'Pôr outro código ao lado'} onClick={() => setAdding(true)}>+ código</button>}
+      {codes.length > 0 && options.some((o) => !codes.includes(o.key)) && <button className="btn" title={combine ? tr`Somar ou cruzar com outro código` : tr`Pôr outro código ao lado`} onClick={() => setAdding(true)}>{tr`+ código`}</button>}
       {combine && codes.length > 1 && <Combine every={every} onChange={(all) => set(codes, all)} />}
-      {adding && <CodePicker title="Que outro código?" create={false} without={(c) => !known.has(c.key) || codes.includes(c.key)} onClose={() => setAdding(false)} onPick={(path) => { setAdding(false); set([...codes, path.toLowerCase()]); }} />}
+      {adding && <CodePicker title={tr`Que outro código?`} create={false} without={(c) => !known.has(c.key) || codes.includes(c.key)} onClose={() => setAdding(false)} onPick={(path) => { setAdding(false); set([...codes, path.toLowerCase()]); }} />}
     </>
   );
 }

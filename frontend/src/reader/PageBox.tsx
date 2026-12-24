@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { tr } from '../lang';
 
 /** The current page; writing another one goes there. The number printed on the page comes first, as it is the one people cite. */
 export function PageBox({ pages, page, onGo }: { pages: { page_num: number; printed_page: string }[]; page: number; onGo: (page: number) => void }) {
@@ -14,8 +15,8 @@ export function PageBox({ pages, page, onGo }: { pages: { page_num: number; prin
   };
   return (
     <form onSubmit={submit} className="flex items-center gap-1 text-xs text-muted whitespace-nowrap">
-      p. <input className="input w-14 text-center" value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} aria-label="Página" />
-      <span className="tabular-nums">({page} de {pages.length})</span>
+      p. <input className="input w-14 text-center" value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} aria-label={tr`Página`} />
+      <span className="tabular-nums">{tr`(${page} de ${pages.length})`}</span>
     </form>
   );
 }

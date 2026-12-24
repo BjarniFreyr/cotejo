@@ -4,6 +4,7 @@ from typing import Any, Dict, Literal, Optional
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from app import language
 from app.db import db_session
 from app.security import MAX_PDF_BYTES
 from app.services import ai_queue
@@ -25,6 +26,7 @@ class OpenAlexRequest(BaseModel):
 
 
 class Settings(BaseModel):
+    language: Optional[Literal["pt", "en"]] = None
     llm_provider: Optional[Literal["none", "ollama"]] = None
     llm_model: Optional[str] = None
     ollama_base_url: Optional[str] = None
@@ -95,5 +97,6 @@ def save_settings(req: Settings) -> Dict[str, str]:
         for key in DEFAULTS.keys() & changes.keys():
             conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", (key, changes[key].strip()))
         saved = get_settings(conn)
+        language.load(conn)
     ai_queue.start()
     return saved

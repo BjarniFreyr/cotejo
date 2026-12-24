@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from app.language import exact, say
 from app.services.names import strip_accents
 
 
@@ -138,6 +139,18 @@ LAWS = (
     (r"c[óo]digo", "Códigos"), (r"cole[cç]|colec|CLI?B", "Coleção das Leis"), (r"constitui", "Constituição"), (r"decreto", "Decretos"), (r"alvar", "Alvarás"),
     (r"\bavisos?\b", "Avisos"), (r"decis", "Decisões"), (r"instru", "Instruções"), (r"regulamento|regimento", "Regulamentos"), (r"carta r", "Cartas régias"), (r"\bleis?\b", "Leis"), (r"\bact\b|stat", "Leis dos EUA"),
 )
+
+
+# Where the program gathers what the references say, in names of its own. Elsewhere only these are.
+GATHERED = {KINDS["report"], KINDS["law"], KINDS["parliament"]}
+OWN = {UNPLACED, "Outros", "Sem título", "Arquivos e fontes oficiais", "Processos judiciais", "Série I", "Série II", "Série III", "Série IV"}
+
+
+def shown(kind: str, label: str) -> str:
+    """A label of the tree in the language of the user. `kind` is the first of its path. Archives, funds, series and newspapers keep their names."""
+    if kind == KINDS["law"]:
+        label = re.sub(r"^(n\. \S+) de (?=\d)", lambda m: f"{m[1]}{say(' de ')}", label)
+    return exact(label) if kind in GATHERED or label in OWN else label
 
 
 def _clean(label: str) -> str:
@@ -305,7 +318,13 @@ def tree(rows: Sequence[Mapping[str, Any]], placed: Optional[Mapping[int, Path]]
             })
         return sorted(out, key=lambda n: (n["label"] == UNPLACED, natural(n["label"].lower())) if n["level"] in ("ano", "caixa") else (n["label"] == UNPLACED, [(0, -len(n["works"]), ""), (0, -n["count"], "")]))
 
-    return finished(root, "")
+    def named(nodes: List[Dict[str, Any]], kind: str = "") -> List[Dict[str, Any]]:
+        for n in nodes:
+            named(n["children"], kind or n["label"])
+            n["label"] = shown(kind, n["label"]) if kind else say(n["label"])
+        return nodes
+
+    return named(finished(root, ""))
 
 
 def ids_under(node: Mapping[str, Any]) -> List[int]:

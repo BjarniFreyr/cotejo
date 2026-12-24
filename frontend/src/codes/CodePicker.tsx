@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useShared } from '../App';
+import { tr } from '../lang';
 import type { Code } from '../types';
 import { Dialog } from '../ui';
 import { Dot, Path, fold, matches, nameOf } from './shared';
@@ -36,8 +37,8 @@ export function CodePicker({ title, applied, create = true, several = false, wit
   } else {
     const some = (keys: string[], group: string) => keys.map((k) => all.find((c) => c.key === k)).filter((c) => !!c).map((c, i) => ({ path: c.path, code: c, group: i ? undefined : group }));
     const pinned = tree?.pinned ?? [];
-    rows.push(...some(pinned, 'Fixados'), ...some((tree?.recent ?? []).filter((k) => !pinned.includes(k)), 'Recentes'));
-    rows.push(...all.map((c, i) => ({ path: c.path, code: c, group: i || !rows.length ? undefined : 'Todos' })));
+    rows.push(...some(pinned, tr`Fixados`), ...some((tree?.recent ?? []).filter((k) => !pinned.includes(k)), tr`Recentes`));
+    rows.push(...all.map((c, i) => ({ path: c.path, code: c, group: i || !rows.length ? undefined : tr`Todos` })));
   }
   const active = Math.min(at, rows.length - 1);
   useEffect(() => { list.current?.children[active]?.scrollIntoView({ block: 'nearest' }); }, [active]);
@@ -48,8 +49,8 @@ export function CodePicker({ title, applied, create = true, several = false, wit
   };
   return (
     <Dialog title={title} onClose={onClose}>
-      <input ref={input} data-first className="field" role="combobox" aria-expanded aria-controls="codigos-achados" aria-activedescendant={rows.length ? `codigo-${active}` : undefined} aria-label="Código" value={q}
-        placeholder={create ? 'Procure ou escreva um novo: tema/subtema' : 'Procure um código'} onChange={(e) => { setQ(e.target.value); setAt(0); }}
+      <input ref={input} data-first className="field" role="combobox" aria-expanded aria-controls="codigos-achados" aria-activedescendant={rows.length ? `codigo-${active}` : undefined} aria-label={tr`Código`} value={q}
+        placeholder={create ? tr`Procure ou escreva um novo: tema/subtema` : tr`Procure um código`} onChange={(e) => { setQ(e.target.value); setAt(0); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') setAt(Math.min(rows.length - 1, active + 1));
           else if (e.key === 'ArrowUp') setAt(Math.max(0, active - 1));
@@ -65,15 +66,15 @@ export function CodePicker({ title, applied, create = true, several = false, wit
               className={`px-2 py-1.5 rounded cursor-pointer ${i === active ? 'bg-raised outline outline-1 outline-line' : 'hover:bg-raised/60'} ${r.group ? 'mt-1' : ''}`}>
               {r.group && <span className="block text-[11px] text-muted mb-0.5">{r.group}</span>}
               <span className="flex items-center gap-2">
-                {r.code ? <><Dot color={r.code.color} /><span className="flex-1 min-w-0"><Path path={r.path} /></span></> : <span className="flex-1">Criar <strong>{r.path}</strong></span>}
-                <span className="text-xs text-muted">{on ? 'aplicado: escolher tira' : r.code?.total || ''}</span>
+                {r.code ? <><Dot color={r.code.color} /><span className="flex-1 min-w-0"><Path path={r.path} /></span></> : <span className="flex-1">{tr`Criar`} <strong>{r.path}</strong></span>}
+                <span className="text-xs text-muted">{on ? tr`aplicado: escolher tira` : r.code?.total || ''}</span>
               </span>
             </li>
           );
         })}
-        {!rows.length && <li className="text-muted p-2">{tree ? 'Nenhum código com esse nome.' : 'Carregando…'}</li>}
+        {!rows.length && <li className="text-muted p-2">{tree ? tr`Nenhum código com esse nome.` : tr`Carregando…`}</li>}
       </ul>
-      <p className="text-xs text-muted mt-2">Enter {applied ? 'aplica' : 'escolhe'}{several && ' · Shift+Enter aplica e continua aqui'} · Esc fecha</p>
+      <p className="text-xs text-muted mt-2">{tr`Enter ${applied ? tr`aplica` : tr`escolhe`}${several && tr` · Shift+Enter aplica e continua aqui`} · Esc fecha`}</p>
     </Dialog>
   );
 }

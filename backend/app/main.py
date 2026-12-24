@@ -1,10 +1,12 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 
-from app.db import init_db
+from app import language
+from app.db import db_session, init_db
+from app.language import say
 from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, reader, tablet, thesis, universe, vocabulary, zotero
 from app.security import LocalOnlyMiddleware
 from app.services import ai_queue, maxqda as to_maxqda, tablet as to_tablet, zotero_write
@@ -16,6 +18,8 @@ FRONTEND_DIST = (Path(__file__).resolve().parents[2] / "frontend" / "dist").reso
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    with db_session() as conn:
+        language.load(conn)
     resume_reading()
     ai_queue.start()
     zotero_write.start_sending()
@@ -28,11 +32,16 @@ async def lifespan(_: FastAPI):
 
 
 # Swagger's page loads its scripts from a CDN, which the CSP blocks.
-app = FastAPI(title="Cotejo", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cotejo", lifespan=lifespan, docs_url=None, redoc_url=None, default_response_class=language.Answer)
 app.add_middleware(LocalOnlyMiddleware)
 
 for module in (library, reader, codes, ingest, zotero, maps, thesis, dissertation, maxqda, tablet, universe, currents, vocabulary, hypotheses, ask, ai):
     app.include_router(module.router)
+
+
+@app.exception_handler(HTTPException)
+async def say_why(_: Request, e: HTTPException) -> JSONResponse:
+    return JSONResponse({"detail": say(e.detail) if isinstance(e.detail, str) else e.detail}, status_code=e.status_code, headers=e.headers)
 
 
 @app.get("/{full_path:path}")

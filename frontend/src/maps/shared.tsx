@@ -6,6 +6,7 @@ import { CodeChoice } from '../codes/CodeChoice';
 import { listOf } from '../codes/shared';
 import { EvidenceButton } from '../components/Evidence';
 import { WHOLE } from '../focus';
+import { tr, trn } from '../lang';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Row, saveCsv } from '../csv';
 import { CitationLimit, CodeLimit, CurrentNode, MapPassage, MapPassages, MapWork, pageLabel, Reviewed, Scope, STANCES, yearLabel } from '../types';
@@ -33,8 +34,8 @@ export const surname = (author: string) => {
 export const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`);
 export const shortWork = (w: MapWork) => `${surname(w.author) || cut(w.title, 18)} ${yearLabel(w.year)}`;
 /** For what is taken away, where there is room for all of it. */
-export const fullWork = (w: MapWork) => `${w.author || 'Sem autor'}, ${w.title}${w.year ? ` (${w.year})` : ''}`;
-export const times = (n: number, one = 'citação', many = 'citações') => `${n} ${n === 1 ? one : many}`;
+export const fullWork = (w: MapWork) => `${w.author || tr`Sem autor`}, ${w.title}${w.year ? ` (${w.year})` : ''}`;
+export const times = (n: number, one = tr`citação`, many = tr`citações`) => `${n} ${n === 1 ? one : many}`;
 
 /** The state of a map lives in the address, also for the lists of the dissertation. What is chosen in it is not a step for the back button. */
 export function useMap() {
@@ -83,9 +84,9 @@ export function Checked({ of: { citations, checked }, className = 'mt-2' }: { of
   const percent = Math.round((100 * checked) / citations);
   return (
     <p className={`text-xs text-muted ${className}`}>
-      {reviewed ? `Só aparecem aqui citações que você conferiu: ${citations}.` : !checked ? `Você ainda não conferiu nenhuma das ${times(citations)} que aparecem aqui: tudo está como o programa leu.`
-        : checked === citations ? 'Você conferiu todas as citações que aparecem aqui.'
-          : `Você conferiu ${checked} das ${times(citations)} que aparecem aqui (${percent || 'menos de 1'}%). As outras estão como o programa leu.`}
+      {reviewed ? tr`Só aparecem aqui citações que você conferiu: ${citations}.` : !checked ? tr`Você ainda não conferiu nenhuma das ${times(citations)} que aparecem aqui: tudo está como o programa leu.`
+        : checked === citations ? tr`Você conferiu todas as citações que aparecem aqui.`
+          : tr`Você conferiu ${checked} das ${times(citations)} que aparecem aqui (${percent || tr`menos de 1`}%). As outras estão como o programa leu.`}
     </p>
   );
 }
@@ -116,9 +117,9 @@ export const citationKey = (limit: CitationLimit) => [limit.reviewed ?? '', limi
 /** Whether some citations are left out. */
 export const isLimited = (limit: Scope) => !!(limit.code || limit.reviewed || limit.stance || limit.collection);
 /** What the highlights must have, in a sentence. */
-export const theseCodes = ({ code = [], match }: CodeLimit) => (code.length < 2 ? 'este código' : match ? 'todos estes códigos' : 'algum destes códigos');
+export const theseCodes = ({ code = [], match }: CodeLimit) => (code.length < 2 ? tr`este código` : match ? tr`todos estes códigos` : tr`algum destes códigos`);
 /** The title of a map that came empty. */
-export const nothingWith = (limit: Scope) => `Nada com ${limit.reviewed || limit.stance || limit.collection ? 'estes filtros' : theseCodes(limit)}`;
+export const nothingWith = (limit: Scope) => tr`Nada com ${limit.reviewed || limit.stance || limit.collection ? tr`estes filtros` : theseCodes(limit)}`;
 
 /** The collection a screen shows: that of its address or, when it says none, the focus of the library. Empty for all the works. */
 export function useCollection(): string {
@@ -150,11 +151,11 @@ export function CollectionFilter() {
   const { collections, focus } = useShared();
   const { change } = useMap();
   const value = useCollection();
-  if (!collections.length) return <span>Para filtrar por coleção, <a className="link" href={href('biblioteca', 'zotero')}>sincronize com o Zotero</a>.</span>;
+  if (!collections.length) return <span>{tr`Para filtrar por coleção,`} <a className="link" href={href('biblioteca', 'zotero')}>{tr`sincronize com o Zotero`}</a>.</span>;
   return (
-    <select className="input max-w-64" aria-label="Coleção do Zotero" title={focus ? `O foco do acervo é “${focus.name}”. Outra coleção escolhida aqui vale só nesta área` : undefined} value={value}
+    <select className="input max-w-64" aria-label={tr`Coleção do Zotero`} title={focus ? tr`O foco do acervo é “${focus.name}”. Outra coleção escolhida aqui vale só nesta área` : undefined} value={value}
       onChange={(e) => change({ colecao: e.target.value === (focus?.key ?? '') ? null : e.target.value || WHOLE, s: null })}>
-      <option value="">Todas as coleções</option>
+      <option value="">{tr`Todas as coleções`}</option>
       <CollectionOptions />
     </select>
   );
@@ -163,7 +164,7 @@ export function CollectionFilter() {
 /** Says that only the collection in focus is here, where there is no filter to show it. */
 export function FocusNote({ children, className = '' }: { children: string; className?: string }) {
   const { focus, setFocus } = useShared();
-  return focus && <p className={`text-xs text-muted ${className}`}>{children} <strong className="text-accent font-medium">{focus.name}</strong>, o foco do acervo. <button type="button" className="link" onClick={() => setFocus('')}>Usar todo o acervo</button></p>;
+  return focus && <p className={`text-xs text-muted ${className}`}>{children} <strong className="text-accent font-medium">{focus.name}</strong>{tr`, o foco do acervo.`} <button type="button" className="link" onClick={() => setFocus('')}>{tr`Usar todo o acervo`}</button></p>;
 }
 
 /** Chooses among the codes that some highlight here has. */
@@ -179,8 +180,8 @@ export function CodeFilter() {
   const limit = useCodeLimit();
   return (
     <>
-      <CodeSelect value={limit} empty="Todas as citações, com ou sem código" onChange={(codes) => change({ ...codeParams(codes), s: null })} />
-      {limit.code && <span className="order-last basis-full text-xs text-muted">Só contam as citações dos destaques com {theseCodes(limit)}{limit.match ? '. Um código vale também pelos que estão dentro dele.' : limit.code.length > 1 ? ', ou com um dos que estão dentro deles.' : ', ou com um dos que estão dentro dele.'}</span>}
+      <CodeSelect value={limit} empty={tr`Todas as citações, com ou sem código`} onChange={(codes) => change({ ...codeParams(codes), s: null })} />
+      {limit.code && <span className="order-last basis-full text-xs text-muted">{tr`Só contam as citações dos destaques com ${theseCodes(limit)}${limit.match ? tr`. Um código vale também pelos que estão dentro dele.` : limit.code.length > 1 ? tr`, ou com um dos que estão dentro deles.` : tr`, ou com um dos que estão dentro dele.`}`}</span>}
     </>
   );
 }
@@ -192,11 +193,11 @@ export function CitationFilters() {
   return (
     <>
       <CodeFilter />
-      <select className="input" aria-label="Atitude da citação" title="A atitude é a que o programa leu, até você conferir a citação" value={stance ?? ''} onChange={(e) => change({ atitude: e.target.value, s: null })}>
-        <option value="">Qualquer atitude</option>
-        {Object.entries(STANCES).map(([k, { label }]) => <option key={k} value={k}>Atitude: {label}</option>)}
+      <select className="input" aria-label={tr`Atitude da citação`} title={tr`A atitude é a que o programa leu, até você conferir a citação`} value={stance ?? ''} onChange={(e) => change({ atitude: e.target.value, s: null })}>
+        <option value="">{tr`Qualquer atitude`}</option>
+        {Object.entries(STANCES).map(([k, { label }]) => <option key={k} value={k}>{tr`Atitude: ${label}`}</option>)}
       </select>
-      <label className="flex items-center gap-1.5 text-xs text-muted" title="Só as que você confirmou, corrigiu ou criou no Leitor"><input type="checkbox" checked={!!reviewed} onChange={(e) => change({ conferidas: e.target.checked ? 1 : null, s: null })} />Só citações conferidas</label>
+      <label className="flex items-center gap-1.5 text-xs text-muted" title={tr`Só as que você confirmou, corrigiu ou criou no Leitor`}><input type="checkbox" checked={!!reviewed} onChange={(e) => change({ conferidas: e.target.checked ? 1 : null, s: null })} />{tr`Só citações conferidas`}</label>
     </>
   );
 }
@@ -217,25 +218,25 @@ export function Filters({ citations = true }: { citations?: boolean }) {
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
       <CollectionFilter />
       {data.currents.length > 0 && (
-        <select className="input max-w-64" aria-label="Corrente dos autores" value={params.get('corrente') ?? ''} onChange={(e) => set('corrente', e.target.value)}>
-          <option value="">Todas as correntes</option>
+        <select className="input max-w-64" aria-label={tr`Corrente dos autores`} value={params.get('corrente') ?? ''} onChange={(e) => set('corrente', e.target.value)}>
+          <option value="">{tr`Todas as correntes`}</option>
           {flat(data.currents).map(({ node, level }) => <option key={node.id} value={node.id}>{indent(level)}{node.name}</option>)}
         </select>
       )}
       {citations && <CitationFilters />}
-      <span className="inline-flex items-center gap-2">Obras de {year('de', 'Ano da obra, a partir de', data.years[0])} a {year('ate', 'Ano da obra, até', data.years[1])}</span>
-      {on && <button className="btn" onClick={() => change({ ...Object.fromEntries(keys.map((k) => [k, null])), s: null })}>Tirar filtros</button>}
+      <span className="inline-flex items-center gap-2">{trn`Obras de ${year('de', tr`Ano da obra, a partir de`, data.years[0])} a ${year('ate', tr`Ano da obra, até`, data.years[1])}`}</span>
+      {on && <button className="btn" onClick={() => change({ ...Object.fromEntries(keys.map((k) => [k, null])), s: null })}>{tr`Tirar filtros`}</button>}
     </div>
   );
 }
 
 /** Takes away what is on the screen, with these filters, for Excel or R. `rows` may ask for what the screen leaves out, and `part` says that a choice of the screen itself, as a search, leaves something out. */
-export function ExportCsv({ name, rows, part = false, label = 'Exportar CSV', className = '' }: { name: string; rows: () => Row[] | Promise<Row[]>; part?: boolean; label?: string; className?: string }) {
+export function ExportCsv({ name, rows, part = false, label = tr`Exportar CSV`, className = '' }: { name: string; rows: () => Row[] | Promise<Row[]>; part?: boolean; label?: string; className?: string }) {
   const { busy, error, run } = useAction();
   const filtered = Object.values(useScope()).some(Boolean) || part;
   return (
     <>
-      <button className={`btn ${className}`} disabled={busy} title="Planilha para o Excel ou o R, com os filtros desta tela" onClick={() => run(async () => saveCsv(filtered ? `${name}-filtrado` : name, await rows()))}>{label}</button>
+      <button className={`btn ${className}`} disabled={busy} title={tr`Planilha para o Excel ou o R, com os filtros desta tela`} onClick={() => run(async () => saveCsv(filtered ? tr`${name}-filtrado` : name, await rows()))}>{label}</button>
       <ErrorNote>{error}</ErrorNote>
     </>
   );
@@ -247,8 +248,8 @@ export function WorkPicker({ value, onPick }: { value: number; onPick: (id: numb
   const { data } = useData(() => api.network({ collection }), [collection]);
   const works = (data?.nodes ?? []).filter((w) => w.was_read).sort((a, b) => a.title.localeCompare(b.title, 'pt'));
   return (
-    <select className="input max-w-md" aria-label="Obra" value={value || ''} onChange={(e) => onPick(Number(e.target.value))}>
-      <option value="" disabled>Escolha uma obra…</option>
+    <select className="input max-w-md" aria-label={tr`Obra`} value={value || ''} onChange={(e) => onPick(Number(e.target.value))}>
+      <option value="" disabled>{tr`Escolha uma obra…`}</option>
       <OutsideOption works={data && works} value={value} />
       {works.map((w) => <option key={w.id} value={w.id}>{cut(w.title, 70)} — {shortWork(w)}</option>)}
     </select>
@@ -256,7 +257,7 @@ export function WorkPicker({ value, onPick }: { value: number; onPick: (id: numb
 }
 
 /** Keeps in a list of works the one that is chosen and that the collection does not have: without it, the list would show another. */
-export const OutsideOption = ({ works, value }: { works: { id: number }[] | null | undefined; value: number }) => (value && works && !works.some((w) => w.id === value) ? <option value={value}>Uma obra que não está nesta lista</option> : null);
+export const OutsideOption = ({ works, value }: { works: { id: number }[] | null | undefined; value: number }) => (value && works && !works.some((w) => w.id === value) ? <option value={value}>{tr`Uma obra que não está nesta lista`}</option> : null);
 
 // --------------------------------------------------------------------------- passages
 
@@ -277,13 +278,13 @@ export function PassageCard({ p, focus = true }: { p: MapPassage; focus?: boolea
       <div className="flex items-center gap-3 mb-1.5">
         <a className="link" href={href('leitor', p.work_id, { c: p.id })}>{pageLabel(p)}</a>
         <Stance value={p.stance} />
-        {p.review && <span className="text-xs text-muted ml-auto">conferida</span>}
+        {p.review && <span className="text-xs text-muted ml-auto">{tr`conferida`}</span>}
       </div>
-      <p className={p.quote_passage ? 'quote' : 'text-xs text-muted'}>{cut(says(p), 900) || 'Sem trecho extraído.'}</p>
+      <p className={p.quote_passage ? 'quote' : 'text-xs text-muted'}>{cut(says(p), 900) || tr`Sem trecho extraído.`}</p>
       <p className="text-muted text-xs my-2">{[p.cited_author_name, cut(p.cited_title, 160)].filter(Boolean).join(', ')}{p.cited_year ? ` (${p.cited_year})` : ''}</p>
       <div className="flex items-center gap-3">
         <EvidenceButton eventId={p.id} />
-        {focus && <a className="link text-xs" href={href('mapas', 'foco', { c: p.id })}>Pôr em foco</a>}
+        {focus && <a className="link text-xs" href={href('mapas', 'foco', { c: p.id })}>{tr`Pôr em foco`}</a>}
       </div>
     </article>
   );
@@ -294,7 +295,7 @@ function Some({ passages, first }: { passages: MapPassage[]; first: number }) {
   return (
     <>
       {passages.slice(0, shown).map((p) => <PassageCard key={p.id} p={p} />)}
-      {passages.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 20)}>Mostrar mais ({passages.length - shown})</button>}
+      {passages.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 20)}>{tr`Mostrar mais (${passages.length - shown})`}</button>}
     </>
   );
 }
@@ -306,7 +307,7 @@ function usePassages(ids: number[]) {
 }
 
 /** What is behind a point of a map: its citations, by the work they are in. */
-export function Passages({ title, note, ids, onBack, back = 'Fechar' }: { title: ReactNode; note?: ReactNode; ids: number[]; onBack: () => void; back?: string }) {
+export function Passages({ title, note, ids, onBack, back = tr`Fechar` }: { title: ReactNode; note?: ReactNode; ids: number[]; onBack: () => void; back?: string }) {
   const { groups, error } = usePassages(ids);
   return (
     <>
@@ -328,10 +329,10 @@ export function SideBySide({ ids }: { ids: number[] }) {
   const { groups, error } = usePassages(ids);
   if (!groups) return <Loading error={error} />;
   return (
-    <div className="flex gap-3 overflow-x-auto pb-2" tabIndex={0} aria-label="O que cada obra diz">
+    <div className="flex gap-3 overflow-x-auto pb-2" tabIndex={0} aria-label={tr`O que cada obra diz`}>
       {groups.map(({ work, passages }) => (
         <section key={work.id} className="card p-3 w-80 shrink-0 max-h-[calc(100vh-240px)] overflow-y-auto">
-          <h3 className="font-semibold leading-snug">{surname(work.author) || 'Sem autor'} <span className="text-muted font-normal">{yearLabel(work.year)}</span></h3>
+          <h3 className="font-semibold leading-snug">{surname(work.author) || tr`Sem autor`} <span className="text-muted font-normal">{yearLabel(work.year)}</span></h3>
           <p className="text-xs text-muted mb-1">{work.title}</p>
           <p className="text-xs text-muted mb-3">{times(passages.length)}</p>
           <Some key={ids.join()} passages={passages} first={5} />

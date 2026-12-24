@@ -5,6 +5,7 @@ import { HelpDialog } from './components/HelpDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { keepFocus, useFocusKey } from './focus';
+import { LOCALE, keepLanguage, tr } from './lang';
 import { CollectionOptions } from './maps/shared';
 import { Area, go, goInPlace, href, useRoute } from './route';
 import { announce, useChanges } from './sync';
@@ -20,7 +21,7 @@ import { Reader } from './views/Reader';
 import { Thesis } from './views/Thesis';
 import { Zotero } from './views/Zotero';
 
-const AREAS: Record<Area, string> = { biblioteca: 'Biblioteca', leitor: 'Leitor', codigos: 'Códigos', mapas: 'Mapas', dissertacao: 'Dissertação' };
+const AREAS: Record<Area, string> = { biblioteca: tr`Biblioteca`, leitor: tr`Leitor`, codigos: tr`Códigos`, mapas: tr`Mapas`, dissertacao: tr`Dissertação` };
 
 /** The areas whose screens take the collection from the address (`colecao`) before taking the focus. */
 const FILTERED: Area[] = ['codigos', 'mapas', 'dissertacao'];
@@ -49,11 +50,11 @@ const SharedContext = createContext<Shared>(null!);
 export const useShared = () => useContext(SharedContext);
 
 function outboxLabel({ waiting, codes, stuck, state }: Outbox) {
-  if (stuck.length) return stuck.length === 1 ? '1 destaque para você resolver' : `${stuck.length} destaques para você resolver`;
-  const n = !waiting && codes ? 'Mudanças nos códigos' : waiting === 1 ? '1 destaque' : `${waiting} destaques`;
-  if (state === 'ready') return `Enviando ${n.toLowerCase()} ao Zotero`;
-  if (state === 'closed') return `${n} para enviar quando o Zotero abrir`;
-  return `${n} sem enviar: o Zotero precisa de você`;
+  if (stuck.length) return stuck.length === 1 ? tr`1 destaque para você resolver` : tr`${stuck.length} destaques para você resolver`;
+  const n = !waiting && codes ? tr`Mudanças nos códigos` : waiting === 1 ? tr`1 destaque` : tr`${waiting} destaques`;
+  if (state === 'ready') return tr`Enviando ${n.toLowerCase()} ao Zotero`;
+  if (state === 'closed') return tr`${n} para enviar quando o Zotero abrir`;
+  return tr`${n} sem enviar: o Zotero precisa de você`;
 }
 
 /** What is on its way to Zotero, where the user solves what stopped. */
@@ -62,23 +63,23 @@ const OutboxNote = ({ outbox, className = '' }: { outbox: Outbox | null; classNa
 ) : null);
 
 const HelpButton = ({ onClick, className = '' }: { onClick: () => void; className?: string }) => (
-  <button className={`btn ${className}`} title="Atalhos do programa (tecla ?)" aria-label="Atalhos do programa" onClick={onClick}>?</button>
+  <button className={`btn ${className}`} title={tr`Atalhos do programa (tecla ?)`} aria-label={tr`Atalhos do programa`} onClick={onClick}>?</button>
 );
 
 /** The codes alone, in a window beside the Reader. */
 function CodesWindow({ outbox, onHelp }: { outbox: Outbox | null; onHelp: () => void }) {
   const { params } = useRoute();
   useEffect(() => {
-    document.title = 'Códigos · Cotejo';
+    document.title = tr`Códigos · Cotejo`;
     addEventListener('pagehide', keepSize);
     return () => { document.title = 'Cotejo'; removeEventListener('pagehide', keepSize); };
   }, []);
   return (
     <div className="h-screen flex flex-col" onClick={openOutside}>
       <header className="flex items-center px-3 py-1.5 border-b border-line">
-        <span className="font-semibold mr-auto">Códigos</span>
+        <span className="font-semibold mr-auto">{tr`Códigos`}</span>
         <OutboxNote outbox={outbox} className="ml-3 min-w-0 truncate" />
-        <a className="link text-xs shrink-0" target="cotejo-principal" href={href('codigos', null, { ...Object.fromEntries(params), janela: null, ver: null })} title="Os códigos em uma aba, com o resto do programa">Abrir no Cotejo ↗</a>
+        <a className="link text-xs shrink-0" target="cotejo-principal" href={href('codigos', null, { ...Object.fromEntries(params), janela: null, ver: null })} title={tr`Os códigos em uma aba, com o resto do programa`}>{tr`Abrir no Cotejo ↗`}</a>
         <HelpButton onClick={onHelp} className="ml-3" />
       </header>
       <main className="flex-1 min-h-0"><Codes windowed /></main>
@@ -91,6 +92,7 @@ export default function App() {
   const windowed = useWindowed();
   const focusKey = useFocusKey();
   const { data, error, reload } = useData(() => api.bootstrap(focusKey), [focusKey]);
+  useEffect(() => { if (data) keepLanguage(data.language ?? 'pt'); }, [data]);
   const [dialog, setDialog] = useState<'import' | 'settings' | 'help' | null>(null);
 
   useEffect(() => {
@@ -98,8 +100,9 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
         if (windowed) return document.getElementById('procurar-codigo')?.focus();
-        go('biblioteca');
-        setTimeout(() => document.getElementById('busca')?.focus(), 50);
+        const field = () => document.getElementById('busca') as HTMLInputElement | null;
+        if (!field()) go('biblioteca');
+        setTimeout(() => { field()?.focus(); field()?.select(); }, 50);
       }
       // Whatever is held with it: in some keyboards the question mark takes Shift, in others AltGr.
       if (e.key === '?' && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, select')) {
@@ -169,35 +172,36 @@ export default function App() {
             ))}
           </nav>
           {data.collections.length > 0 && (
-            <select className={`input ml-auto mr-2 w-44 min-w-24 truncate ${focus ? 'border-accent text-accent' : ''}`} aria-label="Foco do acervo" value={focus?.key ?? ''} onChange={(e) => setFocus(e.target.value)}
-              title={`${focus ? `Foco em “${focus.name}”. ` : ''}A coleção do Zotero que aparece na Biblioteca, nos Códigos, nos Mapas e nas buscas da Dissertação. O Leitor abre qualquer obra.`}>
-              <option value="">Todo o acervo</option>
+            <select className={`input ml-auto mr-2 w-44 min-w-24 truncate ${focus ? 'border-accent text-accent' : ''}`} aria-label={tr`Foco do acervo`} value={focus?.key ?? ''} onChange={(e) => setFocus(e.target.value)}
+              title={tr`${focus ? tr`Foco em “${focus.name}”. ` : ''}A coleção do Zotero que aparece na Biblioteca, nos Códigos, nos Mapas e nas buscas da Dissertação. O Leitor abre qualquer obra.`}>
+              <option value="">{tr`Todo o acervo`}</option>
               <CollectionOptions />
             </select>
           )}
-          <span className={`text-xs text-muted mr-3 whitespace-nowrap ${data.collections.length ? '' : 'ml-auto'}`} title={`${works} obras e ${citations} citações${inFocus ? `. Em todo o acervo: ${data.counts.works} obras e ${data.counts.citations} citações` : ''}`}>
-            {works}{inFocus && ` de ${data.counts.works}`} {data.counts.works === 1 ? 'obra' : 'obras'}<span className="max-[1150px]:hidden"> · {citations} citações</span>
+          <span className={`text-xs text-muted mr-3 whitespace-nowrap ${data.collections.length ? '' : 'ml-auto'}`} title={tr`${works} obras e ${citations} citações${inFocus ? tr`. Em todo o acervo: ${data.counts.works} obras e ${data.counts.citations} citações` : ''}`}>
+            {works}{inFocus && tr` de ${data.counts.works}`} {data.counts.works === 1 ? tr`obra` : tr`obras`}<span className="max-[1150px]:hidden"> {tr`· ${citations} citações`}</span>
           </span>
           {!!reading?.waiting && (
             <a className="text-xs text-accent mr-3" href={href('biblioteca', 'zotero')}>
-              {reading.paused ? 'Leitura em pausa' : 'Lendo obras'}: faltam {reading.waiting}
+              {tr`${reading.paused ? tr`Leitura em pausa` : tr`Lendo obras`}: faltam ${reading.waiting}`}
             </a>
           )}
           {!!review?.waiting && (review.problem ? (
-            <span className="text-xs mr-3 text-[#ffb4b4]">A revisão pela IA parou. {review.problem} <button className="link" onClick={() => api.startAi().then(watchReview, () => {})}>Tentar de novo</button></span>
-          ) : <span className="text-xs text-accent mr-3">IA revisando: faltam {review.waiting.toLocaleString('pt-BR')} notas</span>)}
+            <span className="text-xs mr-3 text-[#ffb4b4]">{tr`A revisão pela IA parou. ${review.problem}`} <button className="link" onClick={() => api.startAi().then(watchReview, () => {})}>{tr`Tentar de novo`}</button></span>
+          ) : <span className="text-xs text-accent mr-3">{tr`IA revisando: faltam ${review.waiting.toLocaleString(LOCALE)} notas`}</span>)}
           <OutboxNote outbox={outbox} />
           <a className="btn btn-primary" href={href('biblioteca', 'zotero')}>Zotero</a>
-          <button className="btn" onClick={() => setDialog('import')}>Importar</button>
-          <button className="btn" onClick={() => setDialog('settings')}>Configurações</button>
+          <button className="btn" onClick={() => setDialog('import')}>{tr`Importar`}</button>
+          <button className="btn" onClick={() => setDialog('settings')}>{tr`Configurações`}</button>
           <HelpButton onClick={() => setDialog('help')} />
         </header>
+        {data.outdated !== false && <p className="px-4 py-1.5 text-xs border-b border-line text-[#ffb4b4]" role="status">{tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Feche a janela em que ele roda, ou aperte Ctrl+C nela, e abra-o de novo.`}</p>}
         <main className="flex-1 min-h-0 overflow-y-auto">
           {inZotero ? <Zotero /> : !data.counts.works && area !== 'dissertacao' ? (
-            <Empty title="Seu acervo está vazio">
-              <p className="mb-4">Traga obras do seu Zotero, com os dados e os PDFs de lá, ou importe um PDF ou um arquivo BibTeX.</p>
-              <a className="btn btn-primary mr-2" href={href('biblioteca', 'zotero')}>Escolher no Zotero</a>
-              <button className="btn" onClick={() => setDialog('import')}>Importar arquivo</button>
+            <Empty title={tr`Seu acervo está vazio`}>
+              <p className="mb-4">{tr`Traga obras do seu Zotero, com os dados e os PDFs de lá, ou importe um PDF ou um arquivo BibTeX.`}</p>
+              <a className="btn btn-primary mr-2" href={href('biblioteca', 'zotero')}>{tr`Escolher no Zotero`}</a>
+              <button className="btn" onClick={() => setDialog('import')}>{tr`Importar arquivo`}</button>
             </Empty>
           ) : area === 'leitor' ? <Reader /> : area === 'codigos' ? <Codes /> : area === 'mapas' ? <Maps /> : area === 'dissertacao' ? <Thesis /> : id === 'citadas' ? <CitedWorks /> : id === 'maxqda' ? <Maxqda /> : id === 'tablet' ? <TabletBooks /> : <Library />}
         </main>

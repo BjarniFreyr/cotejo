@@ -1,5 +1,6 @@
 import { api } from '../api';
 import { Row } from '../csv';
+import { tr, trn } from '../lang';
 import { href } from '../route';
 import { CurrentNode, CurrentsCrossed as Crossed, yearLabel } from '../types';
 import { Empty, fileName, Loading, useData } from '../ui';
@@ -12,7 +13,7 @@ const COLORS = [BLUE, ORANGE];
 
 const flat = (nodes: CurrentNode[], level = 0): { node: CurrentNode; level: number }[] => nodes.flatMap((node) => [{ node, level }, ...flat(node.children, level + 1)]);
 const idsOf = (people: Person[]) => people.flatMap((p) => p.sources.flatMap((s) => s.ids));
-const authors = (n: number) => times(n, 'autor', 'autores');
+const authors = (n: number) => times(n, tr`autor`, tr`autores`);
 
 /** Two currents, and which works cite authors of both. */
 export function CurrentsCrossed() {
@@ -22,7 +23,7 @@ export function CurrentsCrossed() {
   const all = flat(data);
   const some = all.filter(({ node }) => node.authors);
   if (some.length < 2) {
-    return <Empty title="Faltam correntes para cruzar">Crie duas em <a className="link" href={href('mapas', 'correntes')}>Correntes</a> e ponha nelas os autores. Serve qualquer autor citado, mesmo sem obra no acervo.</Empty>;
+    return <Empty title={tr`Faltam correntes para cruzar`}>{tr`Crie duas em`} <a className="link" href={href('mapas', 'correntes')}>{tr`Correntes`}</a> {tr`e ponha nelas os autores. Serve qualquer autor citado, mesmo sem obra no acervo.`}</Empty>;
   }
   const asked = (key: string) => all.find(({ node }) => node.id === Number(params.get(key)))?.node.id;
   const a = asked('ca') ?? some.find(({ node }) => node.id !== asked('cb'))!.node.id;
@@ -37,8 +38,8 @@ export function CurrentsCrossed() {
   );
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 mb-4 text-muted">Quem cita {picker('ca', a, 'Primeira corrente')} e {picker('cb', b, 'Segunda corrente')} <a className="link text-xs ml-2" href={href('mapas', 'correntes', { corrente: a })}>Editar correntes</a></div>
-      {a === b ? <Empty title="Escolha duas correntes diferentes" /> : <Between key={`${a}|${b}`} a={a} b={b} />}
+      <div className="flex flex-wrap items-center gap-2 mb-4 text-muted">{trn`Quem cita ${picker('ca', a, tr`Primeira corrente`)} e ${picker('cb', b, tr`Segunda corrente`)}`} <a className="link text-xs ml-2" href={href('mapas', 'correntes', { corrente: a })}>{tr`Editar correntes`}</a></div>
+      {a === b ? <Empty title={tr`Escolha duas correntes diferentes`} /> : <Between key={`${a}|${b}`} a={a} b={b} />}
     </>
   );
 }
@@ -51,13 +52,13 @@ function Between({ a, b }: { a: number; b: number }) {
   if (!data) return <Loading error={error} />;
   const [first, second] = data.currents;
   const empty = data.currents.find((c) => !c.authors);
-  if (empty) return <Empty title={`“${empty.name}” não tem autores só dela`}>{data.in_both.length ? 'Todos os autores estão nas duas correntes, e por isso não distinguem uma da outra. Escolha uma que não esteja dentro da outra.' : <>Ponha autores nela em <a className="link" href={href('mapas', 'correntes', { corrente: empty.id })}>Correntes</a>.</>}</Empty>;
-  if (!data.works.length) return <Empty title="Nenhuma obra cita estas correntes">{isLimited(scope) || scope.current || scope.year_from || scope.year_to ? 'Nenhuma citação delas passa pelos filtros escolhidos acima.' : 'Nenhuma obra lida cita autores de uma ou da outra.'}</Empty>;
+  if (empty) return <Empty title={tr`“${empty.name}” não tem autores só dela`}>{data.in_both.length ? tr`Todos os autores estão nas duas correntes, e por isso não distinguem uma da outra. Escolha uma que não esteja dentro da outra.` : <>{tr`Ponha autores nela em`} <a className="link" href={href('mapas', 'correntes', { corrente: empty.id })}>{tr`Correntes`}</a>.</>}</Empty>;
+  if (!data.works.length) return <Empty title={tr`Nenhuma obra cita estas correntes`}>{isLimited(scope) || scope.current || scope.year_from || scope.year_to ? tr`Nenhuma citação delas passa pelos filtros escolhidos acima.` : tr`Nenhuma obra lida cita autores de uma ou da outra.`}</Empty>;
 
   const lists: Record<View, Work[]> = {
     duas: data.works.filter((w) => w.sides[0].length && w.sides[1].length), a: data.works.filter((w) => !w.sides[1].length), b: data.works.filter((w) => !w.sides[0].length),
   };
-  const labels: Record<View, string> = { duas: 'Citam as duas', a: `Só ${first.name}`, b: `Só ${second.name}` };
+  const labels: Record<View, string> = { duas: tr`Citam as duas`, a: tr`Só ${first.name}`, b: tr`Só ${second.name}` };
   const view = (params.get('v') ?? 'duas') in lists ? ((params.get('v') ?? 'duas') as View) : 'duas';
   const shown = lists[view];
   const [workId, side, name] = chosen.split('\n');
@@ -66,30 +67,30 @@ function Between({ a, b }: { a: number; b: number }) {
 
   /** A line for each work cited, so that it can be counted in any way. */
   const sheet = (): Row[] => [
-    ['Autor que cita', 'Obra que cita', 'Ano de quem cita', 'Corrente', 'Autor citado', 'Obra citada', 'Ano da citada', 'Citações'],
+    [tr`Autor que cita`, tr`Obra que cita`, tr`Ano de quem cita`, tr`Corrente`, tr`Autor citado`, tr`Obra citada`, tr`Ano da citada`, tr`Citações`],
     ...shown.flatMap((w) => w.sides.flatMap((people, i) => people.flatMap((p) => p.sources.map((s) => [w.author, w.title, w.year || null, data.currents[i].name, p.name, s.title, s.year || null, s.ids.length])))),
   ];
 
   return (
-    <WithPanel panel={!open ? <About data={data} /> : person ? <Passages title={person.name} note={`em ${cut(open.title, 80)}`} ids={idsOf([person])} onBack={() => choose(workId)} back="Voltar" />
-      : side === 'perto' && open.near.places ? <Passages title="Onde a obra junta as duas" note={cut(open.title, 80)} ids={open.near.ids} onBack={() => choose(workId)} back="Voltar" />
+    <WithPanel panel={!open ? <About data={data} /> : person ? <Passages title={person.name} note={tr`em ${cut(open.title, 80)}`} ids={idsOf([person])} onBack={() => choose(workId)} back={tr`Voltar`} />
+      : side === 'perto' && open.near.places ? <Passages title={tr`Onde a obra junta as duas`} note={cut(open.title, 80)} ids={open.near.ids} onBack={() => choose(workId)} back={tr`Voltar`} />
         : <OneWork work={open} data={data} onPick={(rest) => choose(`${open.id}\n${rest}`)} onClose={() => choose(null)} />}>
       <section className="card p-3 min-w-0">
         <div role="tablist" className="flex flex-wrap gap-1 mb-2">
           {(Object.keys(lists) as View[]).map((v) => <button key={v} role="tab" aria-selected={v === view} className="tab" onClick={() => change({ v: v === 'duas' ? null : v, s: null })}>{labels[v]} <span className="text-xs">{lists[v].length}</span></button>)}
         </div>
         <div className="flex items-start gap-3 px-1.5 mb-2">
-          <p className="text-xs text-muted flex-1">{view === 'duas' ? 'Primeiro, as que citam mais autores dos dois lados.' : 'Não citam nenhum autor da outra corrente.'} Quem cita a si mesmo não conta.</p>
-          {shown.length > 0 && <ExportCsv name={`cruzar-${fileName(first.name)}-${fileName(second.name)}`} part={view !== 'duas'} rows={sheet} />}
+          <p className="text-xs text-muted flex-1">{tr`${view === 'duas' ? tr`Primeiro, as que citam mais autores dos dois lados.` : tr`Não citam nenhum autor da outra corrente.`} Quem cita a si mesmo não conta.`}</p>
+          {shown.length > 0 && <ExportCsv name={tr`cruzar-${fileName(first.name)}-${fileName(second.name)}`} part={view !== 'duas'} rows={sheet} />}
         </div>
-        {!shown.length ? <p className="text-muted p-2">{view === 'duas' ? `Nenhuma das ${data.read} obras lidas cita autores das duas correntes.` : 'Nenhuma.'}</p> : (
+        {!shown.length ? <p className="text-muted p-2">{view === 'duas' ? tr`Nenhuma das ${data.read} obras lidas cita autores das duas correntes.` : tr`Nenhuma.`}</p> : (
           <table className="w-full text-xs">
             <thead className="text-muted text-left">
               <tr>
-                <th className="p-1.5 font-normal">Obra que cita</th>
-                {data.currents.map((c, i) => (view === 'duas' || (view === 'a' ? 0 : 1) === i) && <th key={c.id} className="p-1.5 font-normal text-right max-w-32">Autores de {c.name}</th>)}
-                {view === 'duas' && <><th className="p-1.5 font-normal w-28">Equilíbrio</th><th className="p-1.5 font-normal text-right" title="Páginas em que a obra cita as duas correntes. No EPUB, notas">Lugares em comum</th></>}
-                <th className="p-1.5 font-normal text-right">Citações</th>
+                <th className="p-1.5 font-normal">{tr`Obra que cita`}</th>
+                {data.currents.map((c, i) => (view === 'duas' || (view === 'a' ? 0 : 1) === i) && <th key={c.id} className="p-1.5 font-normal text-right max-w-32">{tr`Autores de ${c.name}`}</th>)}
+                {view === 'duas' && <><th className="p-1.5 font-normal w-28">{tr`Equilíbrio`}</th><th className="p-1.5 font-normal text-right" title={tr`Páginas em que a obra cita as duas correntes. No EPUB, notas`}>{tr`Lugares em comum`}</th></>}
+                <th className="p-1.5 font-normal text-right">{tr`Citações`}</th>
               </tr>
             </thead>
             <tbody>
@@ -99,12 +100,12 @@ function Between({ a, b }: { a: number; b: number }) {
                   <tr key={w.id} className={`border-t border-line hover:bg-raised ${w === open ? 'bg-raised' : ''}`}>
                     <td className="p-1.5"><button className="text-left hover:text-accent" aria-pressed={w === open} onClick={() => choose(String(w.id))}>
                       <span className="block">{cut(w.title, 130)} ({yearLabel(w.year)})</span>
-                      <span className="block text-muted">{w.author || 'Sem autor'}{w.wrote.some(Boolean) && `, de ${data.currents.filter((_, i) => w.wrote[i]).map((c) => c.name).join(' e ')}`}</span>
+                      <span className="block text-muted">{w.author || tr`Sem autor`}{w.wrote.some(Boolean) && tr`, de ${data.currents.filter((_, i) => w.wrote[i]).map((c) => c.name).join(tr` e `)}`}</span>
                     </button></td>
-                    {[x, y].map((n, i) => (view === 'duas' || (view === 'a' ? 0 : 1) === i) && <td key={i} className="p-1.5 text-right tabular-nums">{n} <span className="text-muted">de {data.currents[i].authors}</span></td>)}
+                    {[x, y].map((n, i) => (view === 'duas' || (view === 'a' ? 0 : 1) === i) && <td key={i} className="p-1.5 text-right tabular-nums">{n} <span className="text-muted">{tr`de ${data.currents[i].authors}`}</span></td>)}
                     {view === 'duas' && (
                       <>
-                        <td className="p-1.5"><span className="flex gap-0.5 h-2" role="img" aria-label={`${authors(x)} de uma e ${authors(y)} da outra`}>{[x, y].map((n, i) => <span key={i} className="rounded-sm" style={{ background: COLORS[i], flexGrow: n, flexBasis: 0 }} />)}</span></td>
+                        <td className="p-1.5"><span className="flex gap-0.5 h-2" role="img" aria-label={tr`${authors(x)} de uma e ${authors(y)} da outra`}>{[x, y].map((n, i) => <span key={i} className="rounded-sm" style={{ background: COLORS[i], flexGrow: n, flexBasis: 0 }} />)}</span></td>
                         <td className="p-1.5 text-right tabular-nums">{w.near.places || <span className="text-muted">0</span>}</td>
                       </>
                     )}
@@ -125,14 +126,14 @@ function Between({ a, b }: { a: number; b: number }) {
 function OneWork({ work, data, onPick, onClose }: { work: Work; data: Crossed; onPick: (rest: string) => void; onClose: () => void }) {
   return (
     <>
-      <button className="btn float-right ml-2" onClick={onClose}>Fechar</button>
+      <button className="btn float-right ml-2" onClick={onClose}>{tr`Fechar`}</button>
       <h2 className="title">{cut(work.title, 200)}</h2>
-      <p className="text-muted text-xs mt-1">{[work.author, yearLabel(work.year)].filter(Boolean).join(', ')} · <a className="link" href={href('biblioteca', work.id)}>ficha</a></p>
-      {work.near.places > 0 && <button className="btn w-full mt-3" onClick={() => onPick('perto')}>Ler onde cita as duas juntas ({times(work.near.places, 'lugar', 'lugares')})</button>}
+      <p className="text-muted text-xs mt-1">{[work.author, yearLabel(work.year)].filter(Boolean).join(', ')} · <a className="link" href={href('biblioteca', work.id)}>{tr`ficha`}</a></p>
+      {work.near.places > 0 && <button className="btn w-full mt-3" onClick={() => onPick('perto')}>{tr`Ler onde cita as duas juntas (${times(work.near.places, tr`lugar`, tr`lugares`)})`}</button>}
       {data.currents.map((c, i) => (
         <section key={c.id} className="mt-4">
           <h3 className="font-semibold flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[i] }} />{c.name}</h3>
-          {!work.sides[i].length && <p className="text-xs text-muted mt-1">Não cita ninguém desta corrente.</p>}
+          {!work.sides[i].length && <p className="text-xs text-muted mt-1">{tr`Não cita ninguém desta corrente.`}</p>}
           {work.sides[i].map((p) => (
             <div key={p.name} className="mt-2">
               <button className="link text-left" onClick={() => onPick(`${i}\n${p.name}`)}>{p.name}</button> <span className="text-xs text-muted">{times(idsOf([p]).length)}</span>
@@ -149,12 +150,12 @@ function About({ data }: { data: Crossed }) {
   const none = data.read - data.works.length;
   return (
     <>
-      <h2 className="title mb-2">Quem lê as duas</h2>
-      <p className="text-xs text-muted">Escolha uma obra para ver quem ela cita de cada corrente e ler os trechos.</p>
-      <p className="text-xs text-muted mt-2">{none ? `Das ${data.read} obras com citações lidas, ${none} não ${none === 1 ? 'cita' : 'citam'} nenhuma das duas.` : `Todas as ${data.read} obras com citações lidas citam ao menos uma.`}</p>
-      {data.currents.map((c) => c.uncited.length > 0 && <p key={c.id} className="text-xs text-muted mt-2">De {c.name}, ninguém aqui cita {c.uncited.join(', ')}.</p>)}
-      {data.in_both.length > 0 && <p className="text-xs text-muted mt-2">{data.in_both.length === 1 ? 'Está nas duas correntes, e por isso não conta' : 'Estão nas duas correntes, e por isso não contam'}: {data.in_both.join(', ')}.</p>}
-      <p className="text-xs text-muted mt-2">O autor é reconhecido pelo nome, nas várias formas em que aparece. Uma citação que só traz o sobrenome fica de fora, porque pode ser de outra pessoa. O resultado depende de quem você pôs em cada corrente.</p>
+      <h2 className="title mb-2">{tr`Quem lê as duas`}</h2>
+      <p className="text-xs text-muted">{tr`Escolha uma obra para ver quem ela cita de cada corrente e ler os trechos.`}</p>
+      <p className="text-xs text-muted mt-2">{none ? tr`Das ${data.read} obras com citações lidas, ${none} não ${none === 1 ? tr`cita` : tr`citam`} nenhuma das duas.` : tr`Todas as ${data.read} obras com citações lidas citam ao menos uma.`}</p>
+      {data.currents.map((c) => c.uncited.length > 0 && <p key={c.id} className="text-xs text-muted mt-2">{tr`De ${c.name}, ninguém aqui cita ${c.uncited.join(', ')}.`}</p>)}
+      {data.in_both.length > 0 && <p className="text-xs text-muted mt-2">{data.in_both.length === 1 ? tr`Está nas duas correntes, e por isso não conta` : tr`Estão nas duas correntes, e por isso não contam`}: {data.in_both.join(', ')}.</p>}
+      <p className="text-xs text-muted mt-2">{tr`O autor é reconhecido pelo nome, nas várias formas em que aparece. Uma citação que só traz o sobrenome fica de fora, porque pode ser de outra pessoa. O resultado depende de quem você pôs em cada corrente.`}</p>
     </>
   );
 }

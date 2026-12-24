@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api';
+import { tr } from '../lang';
 import { href } from '../route';
 import { BookBy, BookMap as Data, CitationLimit } from '../types';
 import { Empty, Loading, Tabs, useData } from '../ui';
 import { Checked, CitationFilters, citationKey, cut, Hint, inkOn, isLimited, nothingWith, ORANGE, Passages, shade, surname, times, useCitationLimit, useEscape, useMap, WithPanel, WorkPicker } from './shared';
 
-const BY: Record<BookBy, string> = { author: 'Autores', work: 'Obras', primary: 'Fontes primárias' };
-const SPLITS: Record<string, string> = { 1: 'partes ou capítulos do sumário', 2: 'sumário até o 2º nível', 3: 'sumário até o 3º nível', secoes: 'títulos das notas', paginas: 'trechos de páginas' };
+const BY: Record<BookBy, string> = { author: tr`Autores`, work: tr`Obras`, primary: tr`Fontes primárias` };
+const SPLITS: Record<string, string> = { 1: tr`partes ou capítulos do sumário`, 2: tr`sumário até o 2º nível`, 3: tr`sumário até o 3º nível`, secoes: tr`títulos das notas`, paginas: tr`trechos de páginas` };
 
 /** In which chapter each author sustains the argument. */
 export function BookMap() {
@@ -22,7 +23,7 @@ export function BookMap() {
         {work > 0 && <Tabs value={by} options={BY} onChange={(por) => change({ por, s: null })} />}
         {work > 0 && <CitationFilters />}
       </div>
-      {work ? <Matrix key={`${work}${by}${split}|${citationKey(limit)}`} work={work} by={by} split={split} limit={limit} /> : <Empty title="Escolha uma obra">O mapa mostra em que capítulos ela cita cada autor.</Empty>}
+      {work ? <Matrix key={`${work}${by}${split}|${citationKey(limit)}`} work={work} by={by} split={split} limit={limit} /> : <Empty title={tr`Escolha uma obra`}>{tr`O mapa mostra em que capítulos ela cita cada autor.`}</Empty>}
     </>
   );
 }
@@ -41,8 +42,8 @@ function Matrix({ work, by, split, limit }: { work: number; by: BookBy; split: s
     return byPlace ? all.sort((a, b) => a.first - b.first) : all;
   }, [data, byPlace]);
   if (!data) return <Loading error={error} />;
-  if (!data.cells.length && isLimited(limit)) return <Empty title={nothingWith(limit)}>Nesta obra, nenhuma citação de {by === 'primary' ? 'fonte primária' : 'obra'} passa pelos filtros escolhidos acima.</Empty>;
-  if (!data.cells.length) return <Empty title={by === 'primary' ? 'Esta obra não cita fontes primárias' : 'Esta obra ainda não tem citações lidas'} />;
+  if (!data.cells.length && isLimited(limit)) return <Empty title={nothingWith(limit)}>{tr`Nesta obra, nenhuma citação de ${by === 'primary' ? tr`fonte primária` : tr`obra`} passa pelos filtros escolhidos acima.`}</Empty>;
+  if (!data.cells.length) return <Empty title={by === 'primary' ? tr`Esta obra não cita fontes primárias` : tr`Esta obra ainda não tem citações lidas`} />;
 
   // What was chosen: a cell, or a whole row or column.
   const picked = (() => {
@@ -51,7 +52,7 @@ function Matrix({ work, by, split, limit }: { work: number; by: BookBy; split: s
     const ids = cells.flatMap((c) => c?.ids ?? []);
     if (!ids.length) return null;
     const row = data.chapters[Number(a)]?.title;
-    return kind === 'l' ? { title: row, note: 'com as colunas do mapa', ids } : { title: nameOf(data.columns[Number(kind === 'c' ? b : a)]), note: kind === 'c' ? row : 'no livro todo', ids };
+    return kind === 'l' ? { title: row, note: tr`com as colunas do mapa`, ids } : { title: nameOf(data.columns[Number(kind === 'c' ? b : a)]), note: kind === 'c' ? row : tr`no livro todo`, ids };
   })();
   const hint = over && at.get(`${over.row}-${over.column}`);
 
@@ -59,12 +60,12 @@ function Matrix({ work, by, split, limit }: { work: number; by: BookBy; split: s
     <WithPanel panel={picked ? <Passages {...picked} onBack={() => choose(null)} /> : <Listing data={data} by={by} />}>
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-line text-xs text-muted">
-          <label>Linhas: <select className="input ml-1" value={data.split} onChange={(e) => change({ linhas: e.target.value, s: null })}>{data.splits.map((s) => <option key={s} value={s}>{SPLITS[s]}</option>)}</select></label>
-          <label>Colunas: <select className="input ml-1" value={byPlace ? 'lugar' : ''} onChange={(e) => change({ ordem: e.target.value })}><option value="">do mais ao menos citado</option><option value="lugar">na ordem em que aparecem</option></select></label>
-          {data.all_columns > data.columns.length && <span>{by === 'author' ? `Os ${data.columns.length} mais citados` : `As ${data.columns.length} mais citadas`}, de {data.all_columns}.</span>}
-          {data.cells.some((c) => c.critical > 0) && <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: ORANGE }} />há crítica</span>}
+          <label>{tr`Linhas:`} <select className="input ml-1" value={data.split} onChange={(e) => change({ linhas: e.target.value, s: null })}>{data.splits.map((s) => <option key={s} value={s}>{SPLITS[s]}</option>)}</select></label>
+          <label>{tr`Colunas:`} <select className="input ml-1" value={byPlace ? 'lugar' : ''} onChange={(e) => change({ ordem: e.target.value })}><option value="">{tr`do mais ao menos citado`}</option><option value="lugar">{tr`na ordem em que aparecem`}</option></select></label>
+          {data.all_columns > data.columns.length && <span>{tr`${by === 'author' ? tr`Os ${data.columns.length} mais citados` : tr`As ${data.columns.length} mais citadas`}, de ${data.all_columns}.`}</span>}
+          {data.cells.some((c) => c.critical > 0) && <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: ORANGE }} />{tr`há crítica`}</span>}
         </div>
-        <Hint>{hint && over ? <><b className="text-[#e8ecf3]">{nameOf(data.columns[over.column])}</b> em “{cut(data.chapters[over.row].title, 80)}”: {times(hint.ids.length)}{hint.critical > 0 && `, ${hint.critical} com crítica`}.</> : 'O número é o de citações. Clique num quadrado, num capítulo ou num nome para ler os trechos.'}</Hint>
+        <Hint>{hint && over ? <><b className="text-[#e8ecf3]">{nameOf(data.columns[over.column])}</b> {tr`em “${cut(data.chapters[over.row].title, 80)}”: ${times(hint.ids.length)}${hint.critical > 0 && tr`, ${hint.critical} com crítica`}.`}</> : tr`O número é o de citações. Clique num quadrado, num capítulo ou num nome para ler os trechos.`}</Hint>
         <div className="overflow-auto max-h-[calc(100vh-220px)]">
           <table className="border-separate border-spacing-0.5 text-[11px]" onMouseLeave={() => setOver(null)}>
             <thead>
@@ -93,7 +94,7 @@ function Matrix({ work, by, split, limit }: { work: number; by: BookBy; split: s
                     return (
                       <td key={c.key} className="p-0 h-6">
                         <button className="relative w-6 h-full min-h-6 rounded-sm tabular-nums" style={{ background: fill, color: inkOn(fill), outline: here ? '2px solid #fff' : undefined }}
-                          aria-label={`${nameOf(c)}, ${chapter.title}: ${times(cell.ids.length)}${cell.critical ? ', com crítica' : ''}`} onClick={() => choose(`c${row}-${c.index}`)}
+                          aria-label={`${nameOf(c)}, ${chapter.title}: ${times(cell.ids.length)}${cell.critical ? tr`, com crítica` : ''}`} onClick={() => choose(`c${row}-${c.index}`)}
                           onMouseEnter={() => setOver({ row, column: c.index })} onFocus={() => setOver({ row, column: c.index })}>
                           {cell.ids.length}
                           {cell.critical > 0 && <span className="absolute top-0 right-0 w-2 h-2 rounded-full border border-card" style={{ background: ORANGE }} />}
@@ -121,14 +122,14 @@ function Listing({ data, by }: { data: Data; by: BookBy }) {
   return (
     <>
       <h2 className="title">{data.work.title}</h2>
-      <p className="text-xs text-muted mt-1 mb-3">{data.work.author} · {times(data.total)} de {by === 'primary' ? 'fontes primárias' : 'obras'}, sem contar a bibliografia final</p>
-      <h3 className="font-semibold mb-1">Em cada parte, o mais citado</h3>
+      <p className="text-xs text-muted mt-1 mb-3">{tr`${data.work.author} · ${times(data.total)} de ${by === 'primary' ? tr`fontes primárias` : tr`obras`}, sem contar a bibliografia final`}</p>
+      <h3 className="font-semibold mb-1">{tr`Em cada parte, o mais citado`}</h3>
       {data.chapters.map((c, row) => {
         const best = data.cells.filter((x) => x.row === row).sort((a, b) => b.ids.length - a.ids.length).slice(0, 3);
         return (
           <div key={row} className="border-t border-line py-2 text-xs">
             {c.page ? <a className="link" href={href('leitor', data.work.id, { p: c.page })}>{c.title}</a> : <span>{c.title}</span>}
-            <div className="text-muted mt-0.5">{best.length ? best.map((x, i) => <span key={x.column}>{i > 0 && ', '}<button className="hover:text-white" onClick={() => choose(`c${row}-${x.column}`)}>{data.columns[x.column].label} ({x.ids.length})</button></span>) : 'Nada do que está no mapa.'}</div>
+            <div className="text-muted mt-0.5">{best.length ? best.map((x, i) => <span key={x.column}>{i > 0 && ', '}<button className="hover:text-white" onClick={() => choose(`c${row}-${x.column}`)}>{data.columns[x.column].label} ({x.ids.length})</button></span>) : tr`Nada do que está no mapa.`}</div>
           </div>
         );
       })}

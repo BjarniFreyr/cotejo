@@ -1,9 +1,10 @@
 import { CSSProperties, PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { tr } from '../lang';
 import type { PageInfo } from '../types';
 import { THEMES } from './Appearance';
 import type { ViewProps } from './DocumentView';
-import { COLOURS, Point, Range, boxesOf, highlightsAt, leaveAt, loadPage, markerOf, onPage, order, pageNow, passageOf, usePage, whatIsAt, wordAt } from './text';
+import { COLOURS, Point, Range, boxesOf, highlightsAt, leaveAt, loadPage, markerOf, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
 import { MAX, MIN, clampZoom, useWheelZoom } from './zoom';
 
 const GAP = 12;
@@ -191,7 +192,7 @@ export function PdfPages(props: ViewProps) {
   };
 
   return (
-    <div ref={box} className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] relative select-none outline-none" tabIndex={0} aria-label="Páginas" onScroll={look} style={{ background: THEMES[props.look.theme].desk }}
+    <div ref={box} className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] relative select-none outline-none" tabIndex={0} aria-label={tr`Páginas`} onScroll={look} style={{ background: THEMES[props.look.theme].desk }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); }}>
       <div style={{ height: total, width: Math.max(width + 2 * MARGIN, size.width) }}>
         {size.width > 0 && doc.pages.slice(first, last + 1).map((p, i) => (
@@ -213,17 +214,17 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
   const here = useMemo(() => (content ? citations.filter((c) => onPage(passageOf(c), content)) : []), [content, citations]);
 
   const cover = (range: Range | null | undefined, className: string, style: object, id = '') => {
-    const part = content && range ? onPage(range, content) : null;
-    return part ? boxesOf(content!, part).map((b, i) => <Cover key={`${id}${i}`} box={b} scale={scale} className={className} style={style} />) : null;
+    if (!content || !range) return null;
+    return piecesOf(range, content).flatMap((part) => boxesOf(content, part)).map((b, i) => <Cover key={`${id}${i}`} box={b} scale={scale} className={className} style={style} />);
   };
   const edge = (which: 0 | 1) => {
     const part = content && passage ? onPage(passage, content) : null;
     if (!part || passage![which][0] !== info.page_num) return null;
-    const lines = boxesOf(content!, part);
+    const lines = piecesOf(passage, content!).flatMap((piece) => boxesOf(content!, piece));
     const b = which ? lines[lines.length - 1] : lines[0];
     if (!b) return null;
     return (
-      <div data-edge={which} title={which ? 'Arraste para mudar o fim do trecho' : 'Arraste para mudar o começo do trecho'} className="absolute z-10 cursor-ew-resize touch-none"
+      <div data-edge={which} title={which ? tr`Arraste para mudar o fim do trecho` : tr`Arraste para mudar o começo do trecho`} className="absolute z-10 cursor-ew-resize touch-none"
         style={{ left: b[which ? 2 : 0] * scale - 8, top: b[1] * scale - 4, width: 16, height: (b[3] - b[1]) * scale + 8 }}>
         <span className="absolute left-[7px] inset-y-0 w-0.5 pointer-events-none" style={{ background: hue }} />
         <span className="absolute left-1 w-2 h-2 rounded-full pointer-events-none" style={{ background: hue, [which ? 'bottom' : 'top']: -4 }} />
@@ -232,8 +233,8 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
   };
   return (
     <div data-page={info.page_num} className="absolute shadow-lg" style={{ top, left, width, height: info.height * scale, background: theme.paper, '--blend': theme.blend } as CSSProperties}>
-      {failed ? <p className="p-6" style={{ color: theme.ink }}>Não consegui desenhar esta página.</p>
-        : <img src={api.pageImage(doc.id, info.page_num, pixels)} alt={`Página ${info.printed_page || info.page_num}`} draggable={false} className="w-full h-full" style={theme.image} onError={() => setFailed(true)} />}
+      {failed ? <p className="p-6" style={{ color: theme.ink }}>{tr`Não consegui desenhar esta página.`}</p>
+        : <img src={api.pageImage(doc.id, info.page_num, pixels)} alt={tr`Página ${info.printed_page || info.page_num}`} draggable={false} className="w-full h-full" style={theme.image} onError={() => setFailed(true)} />}
       {showHighlights && content?.highlights.map((h) => h.boxes?.map((b, i) => (
         <Cover key={`h${h.id}-${i}`} box={b} scale={scale} className={h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
           style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}` } : { background: h.color, opacity: h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45 }} />

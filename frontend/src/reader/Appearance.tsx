@@ -1,4 +1,5 @@
 import { CSSProperties, useEffect, useRef, useState } from 'react';
+import { tr } from '../lang';
 
 interface Theme {
   label: string;
@@ -22,14 +23,14 @@ const palette = (background: string, color: string, [accent, muted, line, raised
 export const THEMES = {
   original: { label: 'Original', paper: '#fff', ink: '#000', blend: 'multiply' },
   // The page is multiplied by the colour of the paper: `sepia()` alone leaves white almost white, and pales the letters.
-  sepia: { label: 'Sépia', paper: '#f4ecd8', ink: '#3a2e1f', image: { mixBlendMode: 'multiply' }, blend: 'multiply', light: true, text: palette('#f4ecd8', '#3a2e1f', ['#1d5fb8', '#6b5b43', '#d3c5a3', '#e9dec3'], 'light') },
-  dark: { label: 'Escuro', paper: '#1f1f1f', ink: '#e0e0e0', image: { filter: 'invert(0.88) hue-rotate(180deg)' }, blend: 'screen', text: palette('#1f1f1f', '#dcdcdc', ['#7ab3ff', '#a8a8a8', '#404040', '#2c2c2c']) },
-  black: { label: 'Preto', desk: '#000', paper: '#000', ink: '#fff', image: { filter: 'invert(1) hue-rotate(180deg)' }, blend: 'screen', text: palette('#000', '#d2d2d2', ['#7ab3ff', '#a0a0a0', '#333', '#161616']) },
+  sepia: { label: tr`Sépia`, paper: '#f4ecd8', ink: '#3a2e1f', image: { mixBlendMode: 'multiply' }, blend: 'multiply', light: true, text: palette('#f4ecd8', '#3a2e1f', ['#1d5fb8', '#6b5b43', '#d3c5a3', '#e9dec3'], 'light') },
+  dark: { label: tr`Escuro`, paper: '#1f1f1f', ink: '#e0e0e0', image: { filter: 'invert(0.88) hue-rotate(180deg)' }, blend: 'screen', text: palette('#1f1f1f', '#dcdcdc', ['#7ab3ff', '#a8a8a8', '#404040', '#2c2c2c']) },
+  black: { label: tr`Preto`, desk: '#000', paper: '#000', ink: '#fff', image: { filter: 'invert(1) hue-rotate(180deg)' }, blend: 'screen', text: palette('#000', '#d2d2d2', ['#7ab3ff', '#a0a0a0', '#333', '#161616']) },
 } satisfies Record<string, Theme> as Record<'original' | 'sepia' | 'dark' | 'black', Theme>;
 
-export const LEADINGS = { close: { label: 'Compacta', height: 1.45 }, usual: { label: 'Normal', height: 1.65 }, open: { label: 'Ampla', height: 1.95 } };
-export const WIDTHS = { narrow: { label: 'Estreita', rem: 34 }, usual: { label: 'Média', rem: 44 }, wide: { label: 'Larga', rem: 58 } };
-export const FONTS = { serif: { label: 'Com serifa', family: 'Georgia, serif' }, sans: { label: 'Sem serifa', family: 'var(--font-sans)' } };
+export const LEADINGS = { close: { label: tr`Compacta`, height: 1.45 }, usual: { label: 'Normal', height: 1.65 }, open: { label: tr`Ampla`, height: 1.95 } };
+export const WIDTHS = { narrow: { label: tr`Estreita`, rem: 34 }, usual: { label: tr`Média`, rem: 44 }, wide: { label: tr`Larga`, rem: 58 } };
+export const FONTS = { serif: { label: tr`Com serifa`, family: 'Georgia, serif' }, sans: { label: tr`Sem serifa`, family: 'var(--font-sans)' } };
 
 export interface Look { theme: keyof typeof THEMES; leading: keyof typeof LEADINGS; width: keyof typeof WIDTHS; font: keyof typeof FONTS }
 const USUAL: Look = { theme: 'original', leading: 'usual', width: 'usual', font: 'serif' };
@@ -121,14 +122,14 @@ export function Appearance({ look, onLook, epub, focus, onFocus }: { look: Look;
   );
   return (
     <span ref={root}>
-      <button ref={button} className="btn" aria-haspopup="dialog" aria-expanded={!!at} aria-label="Aparência" title="Aparência: tema da página, letras e modo leitura" onClick={toggle}>Aa</button>
+      <button ref={button} className="btn" aria-haspopup="dialog" aria-expanded={!!at} aria-label={tr`Aparência`} title={tr`Aparência: tema da página, letras e modo leitura`} onClick={toggle}>Aa</button>
       {at && (
-        <div role="dialog" aria-label="Aparência" className="card fixed z-30 shadow-lg p-3 space-y-3" style={{ ...at, width: WIDTH }}>
-          {row('theme', 'Tema')}
-          {epub && <>{row('font', 'Fonte')}{row('leading', 'Entrelinha')}{row('width', 'Largura da coluna')}</>}
+        <div role="dialog" aria-label={tr`Aparência`} className="card fixed z-30 shadow-lg p-3 space-y-3" style={{ ...at, width: WIDTH }}>
+          {row('theme', tr`Tema`)}
+          {epub && <>{row('font', tr`Fonte`)}{row('leading', tr`Entrelinha`)}{row('width', tr`Largura da coluna`)}</>}
           <label className="flex gap-2 text-xs border-t border-line pt-3">
             <input type="checkbox" role="switch" checked={focus} onChange={onFocus} />
-            <span>Modo leitura<span className="block text-muted">Recolhe o Sumário e o Painel; ao desligar, voltam como estavam.</span></span>
+            <span>{tr`Modo leitura`}<span className="block text-muted">{tr`Recolhe o Sumário e o Painel; ao desligar, voltam como estavam.`}</span></span>
           </label>
         </div>
       )}

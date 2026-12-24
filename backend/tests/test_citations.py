@@ -154,6 +154,18 @@ class TestDocuments(ReaderCase):
         self.read_again(files.footnoted_pdf(pages))
         self.assertEqual(self.rows("SELECT COUNT(*) FROM notes WHERE document_id = ?", self.doc), [(24,)])
 
+    def test_a_note_with_an_asterisk_is_taken_out_of_the_text(self):
+        pages = [([*body], [*notes]) for body, notes in footnoted()]
+        pages[0][0][0] += "*"
+        pages[0][1].insert(0, "* Agradeço aos colegas do teatro.")
+        self.read_again(files.footnoted_pdf(pages))
+        text, holes = self.rows("SELECT text, holes_json FROM pages WHERE document_id = ? AND page_num = 1", self.doc)[0]
+        self.assertTrue(any(a <= text.index("* Agradeço") < b for a, b in json.loads(holes)), holes)
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM notes WHERE document_id = ?", self.doc), [(24,)], "it has no number, and is not counted")
+        page = self.call("GET", f"/api/documents/{self.doc}/pages/1")
+        self.assertEqual(page["holes"], json.loads(holes))
+        self.assertEqual(len(page["body"]), 2)
+
     def test_the_numbers_a_scan_lost_are_read_in_the_picture(self):
         self.read_again(files.scanned(files.footnoted_pdf(footnoted())))
         rows = self.rows("SELECT number, marker_page, start_page FROM notes WHERE document_id = ? ORDER BY id", self.doc)

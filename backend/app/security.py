@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from app.language import say
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 VITE_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}  # bun run dev
@@ -63,16 +64,16 @@ class LocalOnlyMiddleware(BaseHTTPMiddleware):
 
     async def _refuse(self, request: Request) -> Response | None:
         if not is_local_host(request):
-            return JSONResponse({"detail": "O programa só atende neste computador."}, status_code=403)
+            return JSONResponse({"detail": say("O programa só atende neste computador.")}, status_code=403)
         if request.method in {"GET", "HEAD", "OPTIONS"}:
             return None
         if not is_same_origin(request):
-            return JSONResponse({"detail": "Pedido recusado: veio de outro site."}, status_code=403)
+            return JSONResponse({"detail": say("Pedido recusado: veio de outro site.")}, status_code=403)
 
         is_upload = request.url.path in UPLOADS
         limit = UPLOADS.get(request.url.path, MAX_BODY_BYTES)
         declared = request.headers.get("content-length", "0")
         # Uploads are streamed to disk, so only their declared size is checked here.
         if not declared.isdigit() or int(declared) > limit or (not is_upload and len(await request.body()) > limit):
-            return JSONResponse({"detail": "Arquivo ou texto grande demais."}, status_code=413)
+            return JSONResponse({"detail": say("Arquivo ou texto grande demais.")}, status_code=413)
         return None

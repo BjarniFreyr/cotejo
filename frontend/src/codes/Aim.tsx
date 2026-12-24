@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useShared } from '../App';
+import { tr } from '../lang';
 import { order, useOtherReader } from '../sync';
 import { Chip, find } from './shared';
 
@@ -15,7 +16,7 @@ export function useAim() {
   const ask = async (what: Parameters<typeof order>[1]) => {
     if (!reader || sending || reader.busy) return;
     setSending(true);
-    setProblem((await order(reader.id, what)) ?? 'O Leitor não respondeu. Ele pode ter sido fechado.');
+    setProblem((await order(reader.id, what)) ?? tr`O Leitor não respondeu. Ele pode ter sido fechado.`);
     setSending(false);
   };
   const apply = (path: string, on: boolean, stay = false) => {
@@ -43,26 +44,26 @@ export function useAim() {
 /** Always of the same height, so that the codes below do not move when something is selected in the Reader. */
 export function AimBanner({ reader, aim, apply, last, undo, problem }: ReturnType<typeof useAim>) {
   const { codes: tree } = useShared();
-  const what = !aim ? '' : aim.marks > 1 ? `${aim.marks} destaques escolhidos` : aim.marks ? 'Destaque' : 'Trecho marcado';
+  const what = !aim ? '' : aim.marks > 1 ? tr`${aim.marks} destaques escolhidos` : aim.marks ? tr`Destaque` : tr`Trecho marcado`;
   return (
-    <section className={`card h-40 shrink-0 mb-2 p-2.5 flex flex-col gap-1.5 ${aim && !aim.locked ? 'border-accent/60' : ''}`} aria-label="Selecionado no Leitor">
-      <p className="text-xs text-muted truncate shrink-0" title={reader?.title}>No Leitor{what && <> · <span className="text-[#e8ecf3]">{what}</span></>}{reader?.title && ` · ${reader.title}`}</p>
+    <section className={`card h-40 shrink-0 mb-2 p-2.5 flex flex-col gap-1.5 ${aim && !aim.locked ? 'border-accent/60' : ''}`} aria-label={tr`Selecionado no Leitor`}>
+      <p className="text-xs text-muted truncate shrink-0" title={reader?.title}>{tr`No Leitor`}{what && <> · <span className="text-[#e8ecf3]">{what}</span></>}{reader?.title && ` · ${reader.title}`}</p>
       {!aim ? (
-        <p className="text-xs text-muted flex-1">{reader ? 'Marque um trecho ou selecione um destaque no Leitor, e aplique os códigos daqui.' : 'Nenhum Leitor aberto. Com uma obra aberta em outra janela, os códigos podem ser aplicados daqui.'}</p>
+        <p className="text-xs text-muted flex-1">{reader ? tr`Marque um trecho ou selecione um destaque no Leitor, e aplique os códigos daqui.` : tr`Nenhum Leitor aberto. Com uma obra aberta em outra janela, os códigos podem ser aplicados daqui.`}</p>
       ) : (
         <>
           {aim.text && <p className="quote text-[13px]! leading-snug! line-clamp-2 shrink-0 border-l-4 pl-2" style={{ borderColor: aim.color || 'var(--color-line)' }}>{aim.text}</p>}
           <div className="flex flex-wrap gap-1 content-start flex-1 min-h-0 overflow-y-auto">
             {aim.locked ? <p className="text-xs text-muted">{aim.locked}</p>
               : aim.codes.length ? aim.codes.map((k) => <Chip key={k} path={k} code={find(tree, k)} onRemove={() => apply(find(tree, k)?.path ?? k, false)} />)
-                : <span className="text-xs text-muted">{aim.marks > 1 ? 'Nenhum código em todos eles.' : 'Sem códigos.'}</span>}
+                : <span className="text-xs text-muted">{aim.marks > 1 ? tr`Nenhum código em todos eles.` : tr`Sem códigos.`}</span>}
           </div>
         </>
       )}
       <p className="text-xs text-muted shrink-0 flex gap-2" role="status">
         {problem ? <span className="text-[#ffb4b4] flex-1 min-w-0 truncate" title={problem}>{problem}</span>
-          : <span className="flex-1 min-w-0 truncate">{aim && !aim.locked && (reader!.sequence ? '+ aplica e vem o próximo; com Shift, fica neste' : '+ aplica o código; o nome mostra os trechos')}</span>}
-        {last && <button className="link shrink-0" title={`Desfazer ${last.label} (Ctrl+Z)`} onClick={undo}>Desfazer</button>}
+          : <span className="flex-1 min-w-0 truncate">{aim && !aim.locked && (reader!.sequence ? tr`+ aplica e vem o próximo; com Shift, fica neste` : tr`+ aplica o código; o nome mostra os trechos`)}</span>}
+        {last && <button className="link shrink-0" title={tr`Desfazer ${last.label} (Ctrl+Z)`} onClick={undo}>{tr`Desfazer`}</button>}
       </p>
     </section>
   );

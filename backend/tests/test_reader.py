@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pymupdf
+
 from app import db
 from app.services import documents
 from app.services.epub import read_epub
@@ -35,6 +37,30 @@ class TestPages(unittest.TestCase):
         pages = read_pdf(saved(files.pdf_pages([["Capa"], ["Abertura", "a"], ["8 Título", "b"], ["Título 9", "c"], ["10 Título", "d"], ["Título 11", "e 1998"]]), ".pdf"))["pages"]
         self.assertEqual([p.printed for p in pages], ["", "7", "8", "9", "10", "11"])
         self.assertEqual([p.text[p.body_start:p.body_end] for p in pages[2:]], ["b", "c", "d", "e 1998"])
+
+    def test_a_head_of_many_lines_and_the_mark_of_a_site_are_not_of_the_text(self):
+        doc = pymupdf.open()
+        for n in range(1, 13):
+            page = doc.new_page(width=420, height=600)
+            lines = ["Revista do Palco, Recife, v. 2", "ISSN 0000-0000", "Os maestros e a cortina", "Ana Prado", *([f"Dia {n}"] if n in (5, 6, 7) else []), f"A cena {'abcdefghijkl'[n - 1] * 5} abre.", *(f"{word} {'abcdefghijkl'[n - 1] * 4}." for word in ("Todos entram", "Todos saem", "Fecha a cortina")), str(n + 20)]
+            for i, line in enumerate(lines):
+                page.insert_text((40, 50 + 16 * i), line, fontsize=10)
+            page.insert_text((410, 500), "Downloaded from https://example.org/palco by a library of the theatre on 2 January 2020" + " and kept" * 5, fontsize=6, rotate=90)
+        pages = read_pdf(saved(doc.tobytes(), ".pdf"))["pages"]
+        for n, p in enumerate(pages, 1):
+            body = p.text[p.body_start:p.body_end]
+            self.assertTrue(body.startswith(f"Dia {n}\nA cena" if n in (5, 6, 7) else "A cena") and body.endswith(f"Fecha a cortina {'abcdefghijkl'[n - 1] * 4}."), body)
+            self.assertEqual(p.printed, str(n + 20))
+
+    def test_the_licence_at_the_foot_of_an_article_is_not_of_the_text(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=600)
+        for i in range(12):
+            page.insert_text((40, 50 + 14 * i), f"Linha {i} do texto que abre a cena", fontsize=10)
+        page.insert_text((40, 520), "Revista do Palco © 2019", fontsize=7)
+        page.insert_text((40, 529), "Distributed under a Creative Commons licence", fontsize=7)
+        p = read_pdf(saved(doc.tobytes(), ".pdf"))["pages"][0]
+        self.assertTrue(p.text[p.body_start:p.body_end].endswith("Linha 11 do texto que abre a cena"), p.text)
 
     def test_a_rotated_page_is_measured_as_it_is_seen(self):
         page = read_pdf(saved(files.pdf_pages([["Palavra"]], rotation=90), ".pdf"))["pages"][0]
@@ -256,6 +282,16 @@ class TestCorrections(ReaderCase):
         self.assertEqual({r["id"] for r in self.undo(merged)["changed"]}, {first["id"], second["id"]})
         self.assertEqual(self.undo(split)["removed"], [second["id"]])
         self.assertEqual(self.names(), sorted(files.AUTHORS))
+
+    def test_a_corrected_citation_whose_passage_left_the_text_takes_the_new_one(self):
+        c = self.cited("Ana Prado")
+        good = c["quote_passage"]
+        self.call("PATCH", f"/api/citations/{c['id']}", {"cited_title": "Outro título"})
+        with db.db_session() as conn:  # as when it was read, a note was taken for the text
+            conn.execute("UPDATE citation_events SET quote_passage = 'Agradeço aos colegas do teatro.' WHERE id = ?", (c["id"],))
+        self.read_again()
+        now = [x for x in self.work()["citations"] if x["cited_author_name"] == "Ana Prado"]
+        self.assertEqual([(x["id"], x["cited_title"], x["quote_passage"], x["start_page"]) for x in now], [(c["id"], "Outro título", good, c["start_page"])])
 
     def test_reject_and_undo_after_a_new_reading(self):
         c = self.cited("Bento Lima")

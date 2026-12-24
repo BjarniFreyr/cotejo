@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { tr } from '../lang';
 import { BookSearch, DocumentInfo, pageLabel } from '../types';
 import { ErrorNote } from '../ui';
 import type { Range } from './text';
@@ -41,7 +42,7 @@ export function Search({ doc, page, onFound, children }: { doc: DocumentInfo; pa
   return (
     <>
       <div className="p-2 border-b border-line">
-        <input id="busca-no-texto" className="input w-full" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar no texto (Ctrl+F)" aria-label="Buscar no texto"
+        <input id="busca-no-texto" className="input w-full" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr`Buscar no texto (Ctrl+F)`} aria-label={tr`Buscar no texto`}
           onKeyDown={(e) => {
             if (e.key === 'Enter') next(e.shiftKey ? -1 : 1);
             else if (e.key === 'Escape') { setQ(''); e.currentTarget.blur(); }
@@ -51,7 +52,7 @@ export function Search({ doc, page, onFound, children }: { doc: DocumentInfo; pa
           }} />
         {result && (
           <p className="text-xs text-muted mt-1.5" role="status">
-            {!result.total ? 'Nada encontrado.' : `${at < 0 ? '' : `${at + 1} de `}${result.total} ${result.total === 1 ? 'lugar' : 'lugares'}${result.total > result.hits.length ? `; aparecem os primeiros ${result.hits.length}` : ''}`}
+            {!result.total ? tr`Nada encontrado.` : `${at < 0 ? '' : tr`${at + 1} de `}${result.total} ${result.total === 1 ? tr`lugar` : tr`lugares`}${result.total > result.hits.length ? tr`; aparecem os primeiros ${result.hits.length}` : ''}`}
           </p>
         )}
         <ErrorNote>{error}</ErrorNote>

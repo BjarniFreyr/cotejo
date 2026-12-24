@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
+import { tr } from '../lang';
 import { DEPTHS, STANCES, UniverseNode, yearLabel } from '../types';
 import { saveSvg } from '../ui';
 
@@ -22,10 +23,10 @@ const OUTER_R = 296;
 const MAX_CIRCLES = 45;
 const LEGENDS = {
   depth: ['central', 'substantive', 'supporting', 'passing'].map((k) => [DEPTHS[k].label, DEPTHS[k].color]),
-  stance: ['builds_on', 'criticizes', 'evidence', 'cites'].map((k) => [k === 'cites' ? 'Cita ou compara' : STANCES[k].label, STANCES[k].color]),
+  stance: ['builds_on', 'criticizes', 'evidence', 'cites'].map((k) => [k === 'cites' ? tr`Cita ou compara` : STANCES[k].label, STANCES[k].color]),
 };
 
-const subLabel = (n: UniverseNode) => (n.texts_count > 1 ? `${n.events}× em ${n.texts_count} obras` : `${n.events}×`);
+const subLabel = (n: UniverseNode) => (n.texts_count > 1 ? tr`${n.events}× em ${n.texts_count} obras` : `${n.events}×`);
 
 /** Whom an author cites: area = citations, distance to the centre = in how many works, clockwise = when first cited. */
 export function PolarUniverseChart({ author, texts, total, nodes: all, selectedKey, onSelect }: Props) {
@@ -229,7 +230,7 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
       .filter((v) => v <= Math.max(...nodes.map((n) => n.texts_count)))
       .sort((a, b) => a - b);
     const rings = ringLevels.map((lvl) => ({
-      label: lvl === 1 ? '1 obra' : `${lvl} obras`,
+      label: lvl === 1 ? tr`1 obra` : tr`${lvl} obras`,
       r: distForTexts(lvl),
     }));
 
@@ -243,25 +244,25 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-line text-xs text-muted">
         <label>
-          Cor{' '}
+          {tr`Cor `}
           <select className="input" value={colorBy} onChange={(e) => setColorBy(e.target.value as 'depth' | 'stance')}>
-            <option value="depth">peso da citação</option>
-            <option value="stance">atitude predominante</option>
+            <option value="depth">{tr`peso da citação`}</option>
+            <option value="stance">{tr`atitude predominante`}</option>
           </select>
         </label>
         <label>
-          Nomes{' '}
+          {tr`Nomes `}
           <select className="input" value={names} onChange={(e) => setNames(Number(e.target.value))}>
             <option value={10}>10</option>
             <option value={25}>25</option>
-            <option value={999}>todos</option>
+            <option value={999}>{tr`todos`}</option>
           </select>
         </label>
         <span className="ml-auto flex gap-1">
-          <button className="btn" aria-label="Afastar" onClick={() => zoomBy(-0.15)}>−</button>
-          <button className="btn" aria-label="Aproximar" onClick={() => zoomBy(0.15)}>+</button>
-          <button className="btn" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Ajustar</button>
-          <button className="btn" onClick={() => saveSvg(svgRef.current!, `quem-${author}-cita`)}>Salvar SVG</button>
+          <button className="btn" aria-label={tr`Afastar`} onClick={() => zoomBy(-0.15)}>−</button>
+          <button className="btn" aria-label={tr`Aproximar`} onClick={() => zoomBy(0.15)}>+</button>
+          <button className="btn" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{tr`Ajustar`}</button>
+          <button className="btn" onClick={() => saveSvg(svgRef.current!, tr`quem-${author}-cita`)}>{tr`Salvar SVG`}</button>
         </span>
       </div>
 
@@ -291,14 +292,14 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
             ))}
             <circle cx={CX} cy={CY} r={INNER_R} fill="#1a202c" stroke="#2d3546" />
             <text x={CX} y={CY - 2} textAnchor="middle" fill="#f1f4f9" fontSize="14.5" fontWeight="600">{surname}</text>
-            <text x={CX} y={CY + 15} textAnchor="middle" fill="#8b94a6" fontSize="10.5">{texts} {texts === 1 ? 'obra' : 'obras'}</text>
+            <text x={CX} y={CY + 15} textAnchor="middle" fill="#8b94a6" fontSize="10.5">{texts} {texts === 1 ? tr`obra` : tr`obras`}</text>
 
             {layout.placed.map((n: any) => {
               const active = selectedKey === n.key || hovered?.key === n.key;
               const labelled = n.origIdx < names || active;
               const anchor = n.isRight ? 'start' : 'end';
               return (
-                <g key={n.key} className="cursor-pointer" tabIndex={0} role="button" aria-label={`${n.name}, ${n.events} citações`}
+                <g key={n.key} className="cursor-pointer" tabIndex={0} role="button" aria-label={tr`${n.name}, ${n.events} citações`}
                   onMouseEnter={() => setHovered(n)} onMouseLeave={() => setHovered(null)}
                   onFocus={() => setHovered(n)} onBlur={() => setHovered(null)}
                   onClick={() => onSelect(n)} onKeyDown={(e) => e.key === 'Enter' && onSelect(n)}
@@ -318,9 +319,9 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
             })}
           </g>
 
-          <text x={24} y={34} fill="#eef1f7" fontSize="19" fontWeight="600" fontFamily="Georgia, serif">Quem {author} cita</text>
+          <text x={24} y={34} fill="#eef1f7" fontSize="19" fontWeight="600" fontFamily="Georgia, serif">{tr`Quem ${author} cita`}</text>
           <text x={24} y={53} fill="#8b94a6" fontSize="11.5">
-            {nodes.length < total ? `os ${nodes.length} principais de ${total} autores e fontes` : `${total} autores e fontes`}
+            {nodes.length < total ? tr`os ${nodes.length} principais de ${total} autores e fontes` : tr`${total} autores e fontes`}
           </text>
           <g transform={`translate(24, ${H - 50})`}>
             {LEGENDS[colorBy].map(([label, color], i) => (
@@ -329,8 +330,8 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
                 <text x={15} fill="#9aa3b5" fontSize="10.5">{label}</text>
               </g>
             ))}
-            <text y={20} fill="#7c8599" fontSize="10">área = número de citações · mais perto do centro = citado em mais obras</text>
-            <text y={34} fill="#7c8599" fontSize="10">sentido horário = ano da obra em que aparece primeiro</text>
+            <text y={20} fill="#7c8599" fontSize="10">{tr`área = número de citações · mais perto do centro = citado em mais obras`}</text>
+            <text y={34} fill="#7c8599" fontSize="10">{tr`sentido horário = ano da obra em que aparece primeiro`}</text>
           </g>
         </svg>
 
@@ -338,9 +339,9 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
           <div className="pointer-events-none absolute top-3 right-3 w-72 card p-3 text-xs shadow-2xl">
             <div className="font-semibold text-[13px]">{hovered.name}</div>
             <div className="text-muted mt-0.5">
-              {hovered.events} citações de {hovered.works_cited} {hovered.works_cited === 1 ? 'título' : 'títulos'} · desde {yearLabel(hovered.first_year)}
+              {tr`${hovered.events} citações de ${hovered.works_cited} ${hovered.works_cited === 1 ? tr`título` : tr`títulos`} · desde ${yearLabel(hovered.first_year)}`}
             </div>
-            <div className="mt-1.5">Mais citado: {hovered.top_work_title}</div>
+            <div className="mt-1.5">{tr`Mais citado: ${hovered.top_work_title}`}</div>
             <div className="mt-1.5 text-muted">
               {Object.entries(hovered.stances).map(([k, n]) => `${STANCES[k]?.label ?? k} ${n}`).join(' · ')}
             </div>

@@ -20,6 +20,7 @@ from collections import Counter, defaultdict
 from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from app.language import say
 from app.services import currents, primary_sources
 from app.services.citations.notes import Line, lines_of
 from app.services.names import strip_accents
@@ -275,8 +276,8 @@ def _key(title: str) -> str:
 def _pages_label(first: sqlite3.Row, last: sqlite3.Row) -> str:
     a, b = first["printed_page"], last["printed_page"]
     if a.isdigit() and b.isdigit() and int(b) - int(a) == last["page_num"] - first["page_num"]:
-        return f"p. {a} a {b}"
-    return f"Páginas {first['page_num']} a {last['page_num']} do arquivo"
+        return say("p. {} a {}", a, b)
+    return say("Páginas {} a {} do arquivo", first["page_num"], last["page_num"])
 
 
 def _splits(conn: sqlite3.Connection, document_id: int, events: Sequence[sqlite3.Row]) -> Dict[str, List[Dict[str, Any]]]:
@@ -286,7 +287,7 @@ def _splits(conn: sqlite3.Connection, document_id: int, events: Sequence[sqlite3
     """
     outline = json.loads(conn.execute("SELECT outline_json FROM documents WHERE id = ?", (document_id,)).fetchone()[0])
     entries = [
-        {"title": re.sub(r"\s+", " ", html.unescape(title)).strip() or "Sem título", "level": depth, "page": page, "offset": (rest or [0])[0]}
+        {"title": re.sub(r"\s+", " ", html.unescape(title)).strip() or say("Sem título"), "level": depth, "page": page, "offset": (rest or [0])[0]}
         for depth, title, page, *rest in outline
     ]
     out: Dict[str, List[Dict[str, Any]]] = {}
@@ -392,7 +393,8 @@ def book(conn: sqlite3.Connection, work_id: int, by: str = "author", split: str 
     for e, row in counted:
         if by == "primary":
             label = primary_sources.institution(placed[e["id"]]) or e["cited_author_name"]
-            key, detail = strip_accents(label).lower(), placed[e["id"]][0].label
+            kind = placed[e["id"]][0].label
+            key, label, detail = strip_accents(label).lower(), primary_sources.shown(kind, label), say(kind)
         elif by == "work":
             key, label, detail = e["cited"], e["cited_title"], e["cited_author_name"]
         else:
@@ -415,7 +417,7 @@ def book(conn: sqlite3.Connection, work_id: int, by: str = "author", split: str 
     place = {row: i for i, row in enumerate(order)}
     return {
         **out, "splits": list(splits), "split": split,
-        "chapters": [{**(chapters[r] if r >= 0 else {"title": NOWHERE, "level": 1, "page": 0, "offset": 0}), "count": totals[r]} for r in order],
+        "chapters": [{**(chapters[r] if r >= 0 else {"title": say(NOWHERE), "level": 1, "page": 0, "offset": 0}), "count": totals[r]} for r in order],
         "columns": shown,
         "all_columns": len(columns),
         "cells": [
@@ -503,7 +505,7 @@ def cross_readings(conn: sqlite3.Connection, only: Optional[Set[int]] = None, ev
             for n in nodes:
                 shared = [c for c in n["children"] if len(c["works"]) > 1]
                 # An archive as a whole says little when something inside it is shared.
-                if n["level"] != "tipo" and len(n["works"]) > 1 and n["label"] not in primary_sources.VAGUE and matches(*above, n["label"]):
+                if n["level"] != "tipo" and len(n["works"]) > 1 and not n["vague"] and matches(*above, n["label"]):
                     path = (*above[:-1], f"{above[-1]}, {n['label']}") if n["level"] == "ano" else (*above, n["label"])
                     found.append({"key": n["key"], "author": " › ".join(path[1:-1]) or path[0], "title": path[-1], "year": 0, "works": len(n["works"]), "citing": sorted(w for w, _ in n["works"]), "ids": primary_sources.ids_under(n), "inner": len(shared)})
                 walk(n["children"], (*above, n["label"]))

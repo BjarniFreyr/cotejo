@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.db import db_session, rebuild_fts, resolve_upload
+from app.language import say
 from app.services import codes, highlights, zotero
 from app.services.citations.identify import relink
 from app.services.documents import sha256
@@ -284,7 +285,7 @@ class _Run:
         if not row:
             self.added.append(entry)
         elif changes:
-            self.updated.append({**entry, "changes": changes})
+            self.updated.append({**entry, "changes": [say(c) for c in changes]})
         else:
             self.unchanged += 1
             return

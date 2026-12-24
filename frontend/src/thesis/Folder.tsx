@@ -1,10 +1,11 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { api } from '../api';
+import { LOCALE, tr } from '../lang';
 import { cut, times } from '../maps/shared';
 import { Chapter, ChapterPlace, Dissertation } from '../types';
 import { ErrorNote, Loading, useAction, useData } from '../ui';
 
-export const many = (n: number) => n.toLocaleString('pt-BR');
+export const many = (n: number) => n.toLocaleString(LOCALE);
 /** `Capítulo 1. As origens` is `Capítulo 1` where there is little room. */
 export const shortChapter = (c: Chapter) => cut(/^cap[íi]tulo\s+\w+/i.exec(c.name)?.[0] ?? c.name, 22);
 
@@ -22,7 +23,7 @@ export function OfDissertation({ children }: { children: (d: Dissertation) => Re
   return (
     <>
       <Folder data={data} onChange={set} />
-      {data.chapters.length ? children(data) : <p className="text-muted">Nenhum capítulo com texto nos arquivos marcados.</p>}
+      {data.chapters.length ? children(data) : <p className="text-muted">{tr`Nenhum capítulo com texto nos arquivos marcados.`}</p>}
     </>
   );
 }
@@ -36,8 +37,8 @@ function FolderForm({ value, onChange, label }: { value: string; onChange: (d: D
   };
   return (
     <form onSubmit={send}>
-      <div className="flex gap-2"><input className="field" name="folder" required defaultValue={value} placeholder="C:\Users\...\Dissertação" aria-label="Pasta da dissertação" /><button className="btn btn-primary whitespace-nowrap" disabled={busy}>{label}</button></div>
-      <p className="text-xs text-muted mt-2">No Explorador de Arquivos, clique na pasta com o botão direito, escolha “Copiar como caminho” e cole aqui.</p>
+      <div className="flex gap-2"><input className="field" name="folder" required defaultValue={value} placeholder={tr`C:\\Users\\...\\Dissertação`} aria-label={tr`Pasta da dissertação`} /><button className="btn btn-primary whitespace-nowrap" disabled={busy}>{label}</button></div>
+      <p className="text-xs text-muted mt-2">{tr`No Explorador de Arquivos, clique na pasta com o botão direito, escolha “Copiar como caminho” e cole aqui.`}</p>
       <ErrorNote>{error}</ErrorNote>
     </form>
   );
@@ -47,10 +48,10 @@ function Start({ data, onChange }: { data: Dissertation; onChange: (d: Dissertat
   const { busy, error, run } = useAction();
   return (
     <div className="card p-6 max-w-2xl mx-auto mt-6">
-      <h2 className="title mb-2">{data.missing ? 'A pasta não está mais no lugar' : 'Onde está a dissertação?'}</h2>
-      <p className="mb-4">{data.missing ? <>Não encontrei <strong className="break-all">{data.folder}</strong>. Diga onde ela está agora.</> : 'Diga em que pasta ficam os capítulos em .docx, um por arquivo ou todos em um só. O programa lê os arquivos onde estão, sem copiar nem alterar, e lê de novo quando você os salva no Word.'}</p>
-      <FolderForm value="" onChange={onChange} label="Usar esta pasta" />
-      {data.example && <p className="mt-5 pt-4 border-t border-line">Ainda não tem capítulos? <button className="link" disabled={busy} onClick={() => run(async () => onChange(await api.chooseDissertation({ folder: data.example })))}>Ver com uma dissertação de exemplo</button></p>}
+      <h2 className="title mb-2">{data.missing ? tr`A pasta não está mais no lugar` : tr`Onde está a dissertação?`}</h2>
+      <p className="mb-4">{data.missing ? <>{tr`Não encontrei`} <strong className="break-all">{data.folder}</strong>{tr`. Diga onde ela está agora.`}</> : tr`Diga em que pasta ficam os capítulos em .docx, um por arquivo ou todos em um só. O programa lê os arquivos onde estão, sem copiar nem alterar, e lê de novo quando você os salva no Word.`}</p>
+      <FolderForm value="" onChange={onChange} label={tr`Usar esta pasta`} />
+      {data.example && <p className="mt-5 pt-4 border-t border-line">{tr`Ainda não tem capítulos?`} <button className="link" disabled={busy} onClick={() => run(async () => onChange(await api.chooseDissertation({ folder: data.example })))}>{tr`Ver com uma dissertação de exemplo`}</button></p>}
       <ErrorNote>{error}</ErrorNote>
     </div>
   );
@@ -68,29 +69,29 @@ function Folder({ data, onChange }: { data: Dissertation; onChange: (d: Disserta
     <section className="card px-4 py-3 mb-4 text-xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="flex-1 min-w-60">
-          {data.is_example && <strong className="text-[#ffb38a]">Exemplo, com texto inventado. </strong>}
-          {times(data.chapters.length, 'capítulo', 'capítulos')}, {many(words)} palavras, {times(data.references, 'referência', 'referências')}.
+          {data.is_example && <strong className="text-[#ffb38a]">{tr`Exemplo, com texto inventado.`} </strong>}
+          {tr`${times(data.chapters.length, tr`capítulo`, tr`capítulos`)}, ${many(words)} palavras, ${times(data.references, tr`referência`, tr`referências`)}.`}
           <span className="text-muted break-all"> {data.folder}</span>
         </p>
-        <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fechar' : data.is_example ? 'Usar a minha pasta' : 'Pasta e capítulos'}</button>
+        <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? tr`Fechar` : data.is_example ? tr`Usar a minha pasta` : tr`Pasta e capítulos`}</button>
       </div>
       {wrong.map((f) => <ErrorNote key={f.name}>{`${f.name}: ${f.error}`}</ErrorNote>)}
       {open && (
         <div className="grid lg:grid-cols-2 gap-6 mt-3 pt-3 border-t border-line">
           <div>
-            <h3 className="font-semibold mb-1">Arquivos da pasta, na ordem da leitura</h3>
+            <h3 className="font-semibold mb-1">{tr`Arquivos da pasta, na ordem da leitura`}</h3>
             <ul>
               {data.files.map((f, i) => (
                 <li key={f.name} className="flex items-center gap-2 py-0.5">
                   <label className="flex-1 min-w-0 flex items-center gap-2"><input type="checkbox" checked={f.on} disabled={busy} onChange={() => put({ off: data.files.filter((x) => (x === f ? f.on : !x.on)).map((x) => x.name) })} /><span className="truncate">{f.name}</span></label>
-                  <span className="text-muted">{!f.on ? 'fora' : f.error ? 'com erro' : f.chapters ? times(f.chapters, 'capítulo', 'capítulos') : 'só referências ou capa'}</span>
-                  <button className="btn px-1.5" disabled={busy || !i} aria-label={`Subir ${f.name}`} onClick={() => move(i, -1)}>↑</button>
-                  <button className="btn px-1.5" disabled={busy || i === names.length - 1} aria-label={`Descer ${f.name}`} onClick={() => move(i, 1)}>↓</button>
+                  <span className="text-muted">{!f.on ? tr`fora` : f.error ? tr`com erro` : f.chapters ? times(f.chapters, tr`capítulo`, tr`capítulos`) : tr`só referências ou capa`}</span>
+                  <button className="btn px-1.5" disabled={busy || !i} aria-label={tr`Subir ${f.name}`} onClick={() => move(i, -1)}>↑</button>
+                  <button className="btn px-1.5" disabled={busy || i === names.length - 1} aria-label={tr`Descer ${f.name}`} onClick={() => move(i, 1)}>↓</button>
                 </li>
               ))}
             </ul>
           </div>
-          <div><h3 className="font-semibold mb-2">Outra pasta</h3><FolderForm value={data.is_example ? '' : data.folder} onChange={(d) => { onChange(d); setOpen(false); }} label="Usar esta pasta" /></div>
+          <div><h3 className="font-semibold mb-2">{tr`Outra pasta`}</h3><FolderForm value={data.is_example ? '' : data.folder} onChange={(d) => { onChange(d); setOpen(false); }} label={tr`Usar esta pasta`} /></div>
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
@@ -103,7 +104,7 @@ export function InChapter({ place, children }: { place: ChapterPlace; children?:
   return (
     <article className="border-t border-line py-2.5">
       <p className="quote">{place.before}<mark className="bg-[#ffd400] text-black rounded-sm">{place.hit}</mark>{place.after}</p>
-      {(place.section || place.note > 0 || children) && <p className="text-xs text-muted mt-1">{[place.note > 0 && `Nota ${place.note}`, place.section].filter(Boolean).join(' · ')}{children}</p>}
+      {(place.section || place.note > 0 || children) && <p className="text-xs text-muted mt-1">{[place.note > 0 && tr`Nota ${place.note}`, place.section].filter(Boolean).join(' · ')}{children}</p>}
     </article>
   );
 }
@@ -119,7 +120,7 @@ export function ByChapter<T extends ChapterPlace>({ places, chapters, note }: { 
         last = p.chapter;
         return <div key={i}>{head && <h3 className="font-semibold mt-4 mb-1">{head}</h3>}<InChapter place={p}>{note?.(p, i)}</InChapter></div>;
       })}
-      {places.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 50)}>Mostrar mais ({places.length - shown})</button>}
+      {places.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 50)}>{tr`Mostrar mais (${places.length - shown})`}</button>}
     </>
   );
 }

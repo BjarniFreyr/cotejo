@@ -4,6 +4,7 @@ import { useShared } from '../App';
 import { CodedItem } from '../codes/CodedItem';
 import { CodeChoice } from '../codes/CodeChoice';
 import { Dot, above, find, nameOf } from '../codes/shared';
+import { tr } from '../lang';
 import { CodedPassages, CodeTree, yearLabel } from '../types';
 import { Loading, Tabs, useData } from '../ui';
 import { codeParams, Hint, inkOn, shade, times, useCodeLimit, useMap } from './shared';
@@ -53,7 +54,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
         <span className="flex items-center gap-2">
           {r.color != null && <Dot color={r.color} />}
           <button className="text-left hover:text-white break-words min-w-0" title={r.title} aria-pressed={chosen === `l\n\n${r.key}`} onClick={() => pick.current(`l\n\n${r.key}`)}>{r.name}</button>
-          {r.open && <button className="text-muted hover:text-white px-1" aria-label={`Abrir ${r.name}`} title="Ver os códigos que estão dentro dele" onClick={r.open}>▾</button>}
+          {r.open && <button className="text-muted hover:text-white px-1" aria-label={tr`Abrir ${r.name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={r.open}>▾</button>}
         </span>
       </th>
       <td className="text-right tabular-nums px-1.5 text-muted">{r.total}</td>
@@ -87,7 +88,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
                     <button className="[writing-mode:vertical-rl] rotate-180 max-h-44 overflow-hidden text-ellipsis whitespace-nowrap py-1 w-10 leading-10 hover:text-white" aria-pressed={chosen === `o\n${c.key}`} title={c.title} onClick={() => choose(`o\n${c.key}`)}>{c.name}</button>
                     {c.color != null && <Dot color={c.color} />}
                     <span className="tabular-nums">{c.total}</span>
-                    {columns.some((x) => x.open) && (c.open ? <button className="hover:text-white text-base leading-4 px-1.5" aria-label={`Abrir ${c.name}`} title="Ver o que está dentro" onClick={c.open}>▾</button> : <span className="h-4" />)}
+                    {columns.some((x) => x.open) && (c.open ? <button className="hover:text-white text-base leading-4 px-1.5" aria-label={tr`Abrir ${c.name}`} title={tr`Ver o que está dentro`} onClick={c.open}>▾</button> : <span className="h-4" />)}
                   </div>
                 </th>
               ))}
@@ -100,7 +101,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
   );
 }
 
-const LEVELS = { '': 'Por tema', cada: 'Código por código' };
+const LEVELS = { '': tr`Por tema`, cada: tr`Código por código` };
 
 /** Which codes are in the rows. They are chosen side by side, and never crossed: to cross them is what the tables do. */
 export function useRowCodes() {
@@ -117,8 +118,8 @@ export function useRowCodes() {
       const path = find(tree, key)?.path ?? key;
       const alone = !each && key === only && inside.has(key); // what is in none of those under it
       return {
-        key, title: path, color: find(tree, key)?.color ?? '', full: alone ? `só ${path}` : path,
-        name: alone ? `só ${names[i]}` : each || names.filter((n) => n === names[i]).length > 1 ? path.split('/').join(' › ') : names[i],
+        key, title: path, color: find(tree, key)?.color ?? '', full: alone ? tr`só ${path}` : path,
+        name: alone ? tr`só ${names[i]}` : each || names.filter((n) => n === names[i]).length > 1 ? path.split('/').join(' › ') : names[i],
         open: !each && key !== only && inside.has(key) ? () => change({ ...codeParams({ code: [key] }), s: null }, true) : undefined,
       };
     });
@@ -133,17 +134,17 @@ export function RowChoice() {
   const up = codes.length === 1 ? above(find(tree, codes[0])?.path ?? codes[0]).pop() : undefined;
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-      <span>Códigos</span>
-      <CodeChoice options={used} first={{ '': 'Todos' }} codes={codes} every={false} combine={false} onChange={(code) => change({ ...codeParams({ code }), s: null })} />
-      {codes.length > 0 && <button className="btn" onClick={() => change({ ...codeParams({ code: up ? [up.toLowerCase()] : [] }), s: null }, true)}>{up ? `Subir para ${nameOf(up)}` : 'Todos os códigos'}</button>}
+      <span>{tr`Códigos`}</span>
+      <CodeChoice options={used} first={{ '': tr`Todos` }} codes={codes} every={false} combine={false} onChange={(code) => change({ ...codeParams({ code }), s: null })} />
+      {codes.length > 0 && <button className="btn" onClick={() => change({ ...codeParams({ code: up ? [up.toLowerCase()] : [] }), s: null }, true)}>{up ? tr`Subir para ${nameOf(up)}` : tr`Todos os códigos`}</button>}
       <Tabs value={each ? 'cada' : ''} options={LEVELS} onChange={(nivel) => change({ nivel: nivel || null, s: null })} />
     </div>
   );
 }
 
 /** What the rows stand for, for the panel of each table. */
-export const rowsSay = (codes: string[], each: boolean) => (each ? 'Cada linha é um código, sem contar os que estão dentro dele.'
-  : `${codes.length > 1 ? 'As linhas são os códigos escolhidos' : codes.length ? 'As linhas são os códigos que estão logo dentro do escolhido' : 'As linhas são os códigos do primeiro nível'}, e cada um conta também os que estão dentro dele.`);
+export const rowsSay = (codes: string[], each: boolean) => (each ? tr`Cada linha é um código, sem contar os que estão dentro dele.`
+  : tr`${codes.length > 1 ? tr`As linhas são os códigos escolhidos` : codes.length ? tr`As linhas são os códigos que estão logo dentro do escolhido` : tr`As linhas são os códigos do primeiro nível`}, e cada um conta também os que estão dentro dele.`);
 
 // --------------------------------------------------------------------------- the highlights of a cell
 
@@ -165,7 +166,7 @@ function Of({ group: { work, items }, tree, first }: { group: CodedPassages['gro
     <section className="mt-4">
       <h3 className="font-semibold">{work.title} <span className="text-muted font-normal">({yearLabel(work.year)})</span></h3>
       {items.slice(0, shown).map((i) => <CodedItem key={i.id} item={i} tree={tree} />)}
-      {items.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 20)}>Mostrar mais ({items.length - shown})</button>}
+      {items.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 20)}>{tr`Mostrar mais (${items.length - shown})`}</button>}
     </section>
   );
 }
@@ -177,9 +178,9 @@ export function Marks({ title, note, ids, link }: { title: ReactNode; note?: Rea
   const { data, error } = useData(() => load(ids), [ids.join(), tree]);
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>Fechar</button>
+      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
       <h2 className="title">{title}</h2>
-      <p className="text-muted text-xs mt-1">{times(ids.length, 'destaque', 'destaques')}{note && <> · {note}</>}{link && <> · <a className="link" href={link}>Abrir em Códigos</a></>}</p>
+      <p className="text-muted text-xs mt-1">{times(ids.length, tr`destaque`, tr`destaques`)}{note && <> · {note}</>}{link && <> · <a className="link" href={link}>{tr`Abrir em Códigos`}</a></>}</p>
       {!data ? <Loading error={error} /> : data.map((g) => <Of key={`${g.work.id}|${ids.join()}`} group={g} tree={tree} first={data.length > 3 ? 3 : 15} />)}
     </>
   );

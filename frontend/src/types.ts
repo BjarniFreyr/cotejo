@@ -1,69 +1,71 @@
+import { Language, tr } from './lang';
+
 export const DEPTHS: Record<string, { label: string; color: string }> = {
   central: { label: 'Central', color: '#9dc8f7' },
-  substantive: { label: 'Substantiva', color: '#519ced' },
-  supporting: { label: 'De apoio', color: '#2370cd' },
-  passing: { label: 'De passagem', color: '#1757ac' },
-  undetermined: { label: 'Sem avaliação', color: '#64748b' },
+  substantive: { label: tr`Substantiva`, color: '#519ced' },
+  supporting: { label: tr`De apoio`, color: '#2370cd' },
+  passing: { label: tr`De passagem`, color: '#1757ac' },
+  undetermined: { label: tr`Sem avaliação`, color: '#64748b' },
 };
 
 // Three hues that colour-blind readers can tell apart; everything else is grey.
 const GREY = '#64748b';
 /** What is cited, when it is not a work of the bibliography. */
 export const SOURCE_KINDS: Record<string, { label: string }> = {
-  work: { label: 'Obra' },
-  archive: { label: 'Documento de arquivo' },
-  letter: { label: 'Carta ou ofício' },
-  newspaper: { label: 'Jornal' },
-  'periodical piece': { label: 'Texto de jornal ou revista' },
-  report: { label: 'Relatório' },
-  law: { label: 'Legislação' },
-  parliament: { label: 'Debates do parlamento' },
-  'court case': { label: 'Processo judicial' },
+  work: { label: tr`Obra` },
+  archive: { label: tr`Documento de arquivo` },
+  letter: { label: tr`Carta ou ofício` },
+  newspaper: { label: tr`Jornal` },
+  'periodical piece': { label: tr`Texto de jornal ou revista` },
+  report: { label: tr`Relatório` },
+  law: { label: tr`Legislação` },
+  parliament: { label: tr`Debates do parlamento` },
+  'court case': { label: tr`Processo judicial` },
 };
 
 /** The ways a document may cite, as in the profile the program makes of it. */
 export const SYSTEMS: Record<string, string> = {
-  footnote: 'Notas de rodapé',
-  chapter: 'Notas no fim do capítulo',
-  endnote: 'Notas no fim do livro',
-  linked: 'Notas com link',
-  author_date: 'Autor e data no texto',
-  numeric: 'Números entre colchetes',
+  footnote: tr`Notas de rodapé`,
+  chapter: tr`Notas no fim do capítulo`,
+  endnote: tr`Notas no fim do livro`,
+  linked: tr`Notas com link`,
+  author_date: tr`Autor e data no texto`,
+  numeric: tr`Números entre colchetes`,
 };
-export const LANGUAGES: Record<string, string> = { PT: 'português', EN: 'inglês', ES: 'espanhol', FR: 'francês', DE: 'alemão', IT: 'italiano' };
+export const LANGUAGES: Record<string, string> = { PT: tr`português`, EN: tr`inglês`, ES: tr`espanhol`, FR: tr`francês`, DE: tr`alemão`, IT: tr`italiano` };
 
 export const STANCES: Record<string, { label: string; color: string }> = {
-  builds_on: { label: 'Apoia-se', color: '#338ced' },
-  criticizes: { label: 'Critica', color: '#e76624' },
-  evidence: { label: 'Usa como fonte', color: '#00a888' },
-  comparison: { label: 'Compara', color: GREY },
-  cites: { label: 'Cita', color: GREY },
+  builds_on: { label: tr`Apoia-se`, color: '#338ced' },
+  criticizes: { label: tr`Critica`, color: '#e76624' },
+  evidence: { label: tr`Usa como fonte`, color: '#00a888' },
+  comparison: { label: tr`Compara`, color: GREY },
+  cites: { label: tr`Cita`, color: GREY },
 };
 
 /** The colours of Zotero, so that a highlight made here looks the same there and on the tablet. */
 export const HIGHLIGHT_COLORS: Record<string, string> = {
-  '#ffd400': 'Amarelo', '#ff6666': 'Vermelho', '#5fb236': 'Verde', '#2ea8e5': 'Azul', '#a28ae5': 'Roxo', '#e56eee': 'Magenta', '#f19837': 'Laranja', '#aaaaaa': 'Cinza',
+  '#ffd400': tr`Amarelo`, '#ff6666': tr`Vermelho`, '#5fb236': tr`Verde`, '#2ea8e5': tr`Azul`, '#a28ae5': tr`Roxo`, '#e56eee': 'Magenta', '#f19837': tr`Laranja`, '#aaaaaa': tr`Cinza`,
 };
 /** The colours of codes, the same as in the QDA Codes plugin. */
 export const CODE_COLORS: Record<string, string> = {
-  '#e5484d': 'Vermelho', '#f76b15': 'Laranja', '#e8a317': 'Âmbar', '#30a46c': 'Verde', '#12a594': 'Turquesa', '#3b82f6': 'Azul', '#6366f1': 'Índigo', '#a855f7': 'Roxo', '#ec4899': 'Rosa', '#64748b': 'Cinza', '#9a6b4b': 'Marrom',
+  '#e5484d': tr`Vermelho`, '#f76b15': tr`Laranja`, '#e8a317': tr`Âmbar`, '#30a46c': tr`Verde`, '#12a594': tr`Turquesa`, '#3b82f6': tr`Azul`, '#6366f1': tr`Índigo`, '#a855f7': tr`Roxo`, '#ec4899': tr`Rosa`, '#64748b': tr`Cinza`, '#9a6b4b': tr`Marrom`,
 };
-export const HIGHLIGHT_KINDS: Record<string, string> = { highlight: 'Destaque', underline: 'Sublinhado', note: 'Nota', image: 'Imagem destacada', ink: 'Desenho', text: 'Texto escrito na página' };
+export const HIGHLIGHT_KINDS: Record<string, string> = { highlight: tr`Destaque`, underline: tr`Sublinhado`, note: tr`Nota`, image: tr`Imagem destacada`, ink: tr`Desenho`, text: tr`Texto escrito na página` };
 
-export const WORK_TYPES: Record<string, string> = { book: 'Livro', chapter: 'Capítulo', article: 'Artigo', thesis: 'Tese', other: 'Outro' };
+export const WORK_TYPES: Record<string, string> = { book: tr`Livro`, chapter: tr`Capítulo`, article: tr`Artigo`, thesis: tr`Tese`, other: tr`Outro` };
 
 export const HYPOTHESIS_STATUS: Record<string, string> = {
-  active: 'Em aberto',
-  sharpened: 'Refinada',
-  contested: 'Contestada',
-  proven: 'Confirmada',
-  killed: 'Descartada',
+  active: tr`Em aberto`,
+  sharpened: tr`Refinada`,
+  contested: tr`Contestada`,
+  proven: tr`Confirmada`,
+  killed: tr`Descartada`,
 };
 
 export const yearLabel = (year: number) => (year ? String(year) : 's.d.');
 /** The number printed on the page is the one to cite; the PDF's own count is the fallback. An EPUB may only tell chapter and paragraph. */
 export const pageLabel = (p: { page_num: number; printed_page?: string }) =>
-  !p.printed_page ? `p. ${p.page_num} do PDF` : p.printed_page.includes('§') ? p.printed_page : `p. ${p.printed_page}`;
+  !p.printed_page ? tr`p. ${p.page_num} do PDF` : p.printed_page.includes('§') ? p.printed_page : `p. ${p.printed_page}`;
 
 /** Opens a file in Zotero, at a page or at one of the user's own annotations. */
 export const zoteroLink = (file: { zotero_key: string }, at: { page?: number; annotation?: string } = {}) => {
@@ -102,6 +104,35 @@ export interface Work {
   verification_status: string;
   cites: number;
   cited_by: number;
+  /** The file its citations come from. */
+  main_document?: number | null;
+  /** Why it answers to a search. */
+  found?: WorkFound;
+}
+
+/** Where the search of the library looks: everywhere, or in one place. */
+export type FoundPlace = '' | 'title' | 'marks' | 'comments' | 'text' | 'notes';
+
+/** A passage in pieces, each with whether it is what was looked for. */
+export type FoundHit = { parts: [text: string, found: boolean][]; page_num: number; printed_page: string } & (
+  | { kind: 'mark'; id: number; color: string; in_comment: boolean; codes: string[] }
+  | { kind: 'page'; document_id: number; start: Place; end: Place; in_note: boolean }
+);
+
+export interface WorkFound {
+  named: ('title' | 'author' | 'other')[];
+  /** How many highlights and pages have all the words. */
+  marks: number;
+  pages: number;
+  /** The words are in the text, but not together on a page. */
+  apart: boolean;
+  /** Its pages are files of an EPUB, which are chapters. */
+  chapters: boolean;
+  /** The title and the authors with what was looked for, if it is there. */
+  title: FoundHit['parts'] | null;
+  authors: FoundHit['parts'] | null;
+  /** Some of the passages, for the first works, if they were asked for. */
+  hits: FoundHit[];
 }
 
 export interface Citation {
@@ -199,6 +230,9 @@ export interface PageContent {
   words: [start: number, end: number, ...box: Box][];
   /** In an EPUB, how the text is formatted. */
   format: { title: string; marks: [start: number, end: number, kind: string][]; breaks: [offset: number, label: string][] } | null;
+  /** The text without the running head and foot, and the notes that are taken out of it. */
+  body?: [start: number, end: number];
+  holes?: [start: number, end: number][];
   notes: Note[];
   highlights: { id: number; kind: string; color: string; comment: string; text: string; boxes?: Box[]; start?: number; end?: number }[];
 }
@@ -493,6 +527,10 @@ export interface Bundle {
 export interface Collection { key: string; name: string; level: number; works: number }
 
 export interface Bootstrap {
+  /** That of the program. A server from before there were two says nothing, and is in Portuguese. */
+  language?: Language;
+  /** The program was changed since the server started. A server from before this was told says nothing. */
+  outdated?: boolean;
   counts: { works: number; held: number; citations: number; hypotheses: number };
   /** Of the collection asked for. */
   in_focus: { key: string; works: number; citations: number } | null;
@@ -723,6 +761,8 @@ export interface Reading {
 }
 
 export interface Settings {
+  /** Empty until the program is first opened. */
+  language: Language | '';
   llm_provider: string;
   llm_model: string;
   ollama_base_url: string;

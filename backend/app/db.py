@@ -679,6 +679,22 @@ def _m12_reading_only(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE zotero_collections ADD COLUMN reading_only INTEGER DEFAULT 0")  # the same, of what is still to come from it
 
 
+def _m13_heads_and_starred_notes(conn: sqlite3.Connection) -> None:
+    """
+    The rule of the running heads and feet got better, and the notes with an asterisk are taken out of the text. The works
+    where it makes a difference are read again; what the user corrected in them stays, as in any new reading.
+    """
+    from app.services.citations.notes import may_be_starred
+    from app.services.pages import Page, load_pages, number_pages
+
+    for (doc,) in conn.execute("SELECT id FROM documents WHERE is_main = 1 AND format = 'pdf' AND status = 'read'").fetchall():
+        before = load_pages(conn, doc)
+        now = [Page(p.num, p.text, width=p.width, height=p.height, layout=p.layout) for p in before]
+        number_pages(now, [p.printed for p in before])
+        if any((a.body_start, a.body_end) != (b.body_start, b.body_end) or may_be_starred(a) for a, b in zip(before, now)):
+            conn.execute("UPDATE documents SET status = 'pending', error = '' WHERE id = ?", (doc,))
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -692,6 +708,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m10_corrections_in_many_works,
     _m11_readings,
     _m12_reading_only,
+    _m13_heads_and_starred_notes,
 ]
 
 

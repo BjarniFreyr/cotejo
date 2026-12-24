@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { CodeChoice } from '../codes/CodeChoice';
 import { Chip, above, find, hasCodes, isCode, keyOf, keysOf, pathOf } from '../codes/shared';
+import { tr } from '../lang';
 import { href } from '../route';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, JoinGroup, WorkDetail } from '../types';
 import { Dialog, ErrorNote, Loading, useData } from '../ui';
@@ -24,14 +25,14 @@ export function useFollowing(items: { id: number; page_num: number }[], page: nu
 
 let lastMark = 0;
 
-/** Those of a colour and, by code, those with some of `codes` (all, with `every`) or, with none chosen, what `coded` says. */
-export interface MarkFilter { color: string; coded: string; codes: string[]; every: boolean }
+/** Those of any of the `colors`, or of all with none chosen, and, by code, those with some of `codes` (all, with `every`) or, with none chosen, what `coded` says. */
+export interface MarkFilter { colors: string[]; coded: string; codes: string[]; every: boolean }
 /** Values of `coded`. They cannot be codes, as nothing comes before the colon. */
 export const NO_CODE = ':none', ANY_CODE = ':any';
-export const ALL_MARKS: MarkFilter = { color: '', coded: '', codes: [], every: false };
+export const ALL_MARKS: MarkFilter = { colors: [], coded: '', codes: [], every: false };
 export const WITHOUT_CODE: MarkFilter = { ...ALL_MARKS, coded: NO_CODE };
-export const passes = (h: Highlight, { color, coded, codes, every }: MarkFilter) => {
-  if (color && h.color !== color) return false;
+export const passes = (h: Highlight, { colors, coded, codes, every }: MarkFilter) => {
+  if (colors.length && !colors.includes(h.color)) return false;
   const keys = keysOf(h);
   if (codes.length) return hasCodes(keys, codes, every);
   return coded === NO_CODE ? !keys.length && !h.embedded : coded === ANY_CODE ? !!keys.length : true;
@@ -76,11 +77,12 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
 }) {
   const { codes } = useShared();
   const list = useFollowing(marks.filter((h) => h.document_id === doc), page, lastMark);
-  const colors = useMemo(() => [...new Set(all.map((h) => h.color).filter(Boolean))], [all]);
+  // One that was chosen stays there when no highlight has it any more, or it could not be taken off.
+  const colors = useMemo(() => [...new Set([...all.map((h) => h.color), ...filter.colors].filter(Boolean))], [all, filter.colors]);
   const used = useMemo(() => codesOf(all), [all]);
   const without = useMemo(() => all.filter((h) => passes(h, WITHOUT_CODE)).length, [all]);
   const waiting = marks.filter((h) => !h.embedded && !keysOf(h).length).length;
-  const narrowed = !!(q.trim() || filter.color || filter.coded || filter.codes.length);
+  const narrowed = !!(q.trim() || filter.colors.length || filter.coded || filter.codes.length);
   const chosen = picked.size ? marks.filter((h) => picked.has(h.id)) : [];
   const free = (hs: Highlight[]) => hs.filter((h) => !h.embedded).map((h) => h.id);
   const last = useRef(-1);
@@ -96,30 +98,35 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
     <>
       <div className="px-3 py-2 border-b border-line space-y-2">
         <div className="flex flex-wrap gap-2 items-center">
-          <input className="input flex-1 min-w-32" type="search" value={q} onChange={(e) => onQuery(e.target.value)} placeholder="Filtrar pelo texto" aria-label="Filtrar os destaques pelo texto" />
-          <CodeChoice className="flex-1 min-w-32" options={used} first={{ '': 'Com e sem código', [NO_CODE]: `Sem código (${without})`, [ANY_CODE]: 'Com código' }}
+          <input className="input flex-1 min-w-32" type="search" value={q} onChange={(e) => onQuery(e.target.value)} placeholder={tr`Filtrar pelo texto`} aria-label={tr`Filtrar os destaques pelo texto`} />
+          <CodeChoice className="flex-1 min-w-32" options={used} first={{ '': tr`Com e sem código`, [NO_CODE]: tr`Sem código (${without})`, [ANY_CODE]: tr`Com código` }}
             special={filter.coded} codes={filter.codes} every={filter.every} onChange={(codes, every, coded) => onFilter({ ...filter, codes, every, coded })} />
         </div>
-        {colors.length > 1 && (
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Cor">
-            {colors.map((c) => (
-              <button key={c} className={`w-4 h-4 rounded-sm ${c === filter.color ? 'ring-2 ring-white' : ''}`} style={{ background: c }} title={`Só esta cor (${HIGHLIGHT_COLORS[c] ?? c})`} aria-label={HIGHLIGHT_COLORS[c] ?? `Cor ${c}`} aria-pressed={c === filter.color}
-                onClick={() => onFilter({ ...filter, color: c === filter.color ? '' : c })} />
-            ))}
+        {(colors.length > 1 || filter.colors.length > 0) && (
+          <div className="flex flex-wrap gap-1.5 items-center" role="group" aria-label={tr`Cores`}>
+            {colors.map((c) => {
+              const on = filter.colors.includes(c);
+              return (
+                <button key={c} className={`w-4 h-4 rounded-sm ${on ? 'ring-2 ring-white' : filter.colors.length ? 'opacity-50' : ''}`} style={{ background: c }} aria-label={HIGHLIGHT_COLORS[c] ?? tr`Cor ${c}`} aria-pressed={on}
+                  title={`${HIGHLIGHT_COLORS[c] ?? c} (${all.filter((h) => h.color === c).length}): ${on ? tr`tirar do filtro` : filter.colors.length ? tr`somar às escolhidas` : tr`só esta cor`}`}
+                  onClick={() => onFilter({ ...filter, colors: on ? filter.colors.filter((x) => x !== c) : [...filter.colors, c] })} />
+              );
+            })}
+            {filter.colors.length > 0 && <button className="link text-xs ml-1" onClick={() => onFilter({ ...filter, colors: [] })}>{tr`Todas as cores`}</button>}
           </div>
         )}
         <div className="flex flex-wrap gap-1.5 items-center">
           {chosen.length ? (
             <>
-              <button className="btn btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title="Tecla E">Codificar {chosen.length === 1 ? 'o marcado' : `os ${chosen.length} marcados`}</button>
-              {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <button className="btn" disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))}>Juntar</button>}
-              <button className="btn" onClick={() => onPicked(new Set())}>Desmarcar</button>
+              <button className="btn btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title={tr`Tecla E`}>{tr`Codificar ${chosen.length === 1 ? tr`o marcado` : tr`os ${chosen.length} marcados`}`}</button>
+              {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <button className="btn" disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))}>{tr`Juntar`}</button>}
+              <button className="btn" onClick={() => onPicked(new Set())}>{tr`Desmarcar`}</button>
             </>
           ) : (
             <>
-              <button className="btn btn-primary" disabled={!waiting} onClick={onSequence} title="Um destaque sem código de cada vez, a partir desta página">Codificar em sequência {waiting ? `(${waiting})` : ''}</button>
-              {narrowed && free(marks).length > 0 && <button className="btn" disabled={busy} onClick={() => onCode(free(marks))} title="Aplica um código a todos os que passam no filtro">Codificar todos ({free(marks).length})</button>}
-              <button className="btn" onClick={() => onJoin()} title="Destaques partidos em vários, da mesma cor e um logo depois do outro">Juntar pedaços…</button>
+              <button className="btn btn-primary" disabled={!waiting} onClick={onSequence} title={tr`Um destaque sem código de cada vez, a partir desta página`}>{tr`Codificar em sequência ${waiting ? `(${waiting})` : ''}`}</button>
+              {narrowed && free(marks).length > 0 && <button className="btn" disabled={busy} onClick={() => onCode(free(marks))} title={tr`Aplica um código a todos os que passam no filtro`}>{tr`Codificar todos (${free(marks).length})`}</button>}
+              <button className="btn" onClick={() => onJoin()} title={tr`Destaques partidos em vários, da mesma cor e um logo depois do outro`}>{tr`Juntar pedaços…`}</button>
             </>
           )}
         </div>
@@ -129,7 +136,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
         {marks.map((h, i) => (
           <div key={h.id} data-id={h.id} className="row flex border-b border-line rounded-none" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}>
             <label className="pl-3 pt-3 pr-1">
-              <input type="checkbox" className="block" disabled={!!h.embedded} checked={picked.has(h.id)} aria-label="Marcar" title="Shift marca até aqui" onChange={(e) => toggle(i, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} />
+              <input type="checkbox" className="block" disabled={!!h.embedded} checked={picked.has(h.id)} aria-label={tr`Marcar`} title={tr`Shift marca até aqui`} onChange={(e) => toggle(i, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} />
             </label>
             <a className="block flex-1 min-w-0 pl-1 pr-3 py-2.5" href={href('leitor', work.id, { h: h.id })} onClick={() => { lastMark = h.id; }}>
               <span className="block border-l-4 pl-2.5" style={{ borderColor: h.color || 'var(--color-line)' }}>
@@ -153,7 +160,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   );
 }
 
-const TABLET = 'Se você destacou ou codificou no tablet, sincronize-o com o Zotero antes de juntar. Uma mudança feita lá, e ainda não enviada, num destaque que some na junção se perde.';
+const TABLET = tr`Se você destacou ou codificou no tablet, sincronize-o com o Zotero antes de juntar. Uma mudança feita lá, e ainda não enviada, num destaque que some na junção se perde.`;
 
 /** Joins pieces of highlights: the ones given, or the ones the program found and the user accepts. */
 export function JoinDialog({ work, given, page, doc, version, busy, error, onJoin, onClose }: {
@@ -172,12 +179,12 @@ export function JoinDialog({ work, given, page, doc, version, busy, error, onJoi
   const [which, setWhich] = useState<'cut' | 'all'>('cut');
   const [out, setOut] = useState<Set<number>>(new Set());
   if (given) return (
-    <Dialog title="Juntar estes destaques?" onClose={onClose}>
+    <Dialog title={tr`Juntar estes destaques?`} onClose={onClose}>
       <Pieces pieces={given.map((h) => h.text)} color={given[0].color} />
-      <p className="my-3">Fica um só, do começo do primeiro ao fim do último, com os códigos e os comentários de todos.</p>
+      <p className="my-3">{tr`Fica um só, do começo do primeiro ao fim do último, com os códigos e os comentários de todos.`}</p>
       <p className="text-xs text-muted mb-4">{TABLET}</p>
       <ErrorNote>{error}</ErrorNote>
-      <button className="btn btn-primary" disabled={busy} onClick={() => onJoin([given.map((h) => h.id)])}>{busy ? 'Juntando…' : 'Juntar'}</button>
+      <button className="btn btn-primary" disabled={busy} onClick={() => onJoin([given.map((h) => h.id)])}>{busy ? tr`Juntando…` : tr`Juntar`}</button>
     </Dialog>
   );
   const here = (g: JoinGroup) => g.document_id === doc && g.page_num === page;
@@ -187,21 +194,21 @@ export function JoinDialog({ work, given, page, doc, version, busy, error, onJoi
   const count = (test: (g: JoinGroup) => boolean) => (data ?? []).filter(test).length;
   const toggle = (g: JoinGroup) => setOut((before) => { const next = new Set(before); if (!next.delete(g.ids[0])) next.add(g.ids[0]); return next; });
   return (
-    <Dialog title="Juntar pedaços de destaques" onClose={onClose} wide>
-      <p>Destaques da mesma cor, um logo depois do outro no mesmo parágrafo. Cada grupo aceito vira um destaque só, com os códigos e os comentários de todos.</p>
+    <Dialog title={tr`Juntar pedaços de destaques`} onClose={onClose} wide>
+      <p>{tr`Destaques da mesma cor, um logo depois do outro no mesmo parágrafo. Cada grupo aceito vira um destaque só, com os códigos e os comentários de todos.`}</p>
       <p className="border border-line rounded px-3 py-2 my-3 text-xs">{TABLET}</p>
-      {!data ? <Loading error={failed} /> : !data.length ? <p className="text-muted">Não há pedaços para juntar nesta obra.</p> : (
+      {!data ? <Loading error={failed} /> : !data.length ? <p className="text-muted">{tr`Não há pedaços para juntar nesta obra.`}</p> : (
         <>
           <div className="flex flex-wrap gap-2 items-center mb-2">
-            <select className="input" aria-label="Quais" value={which} onChange={(e) => setWhich(e.target.value as typeof which)}>
-              <option value="cut">Cortados no meio da frase ({count((g) => g.cut)})</option>
-              <option value="all">Também frases inteiras em seguida ({count(() => true)})</option>
+            <select className="input" aria-label={tr`Quais`} value={which} onChange={(e) => setWhich(e.target.value as typeof which)}>
+              <option value="cut">{tr`Cortados no meio da frase (${count((g) => g.cut)})`}</option>
+              <option value="all">{tr`Também frases inteiras em seguida (${count(() => true)})`}</option>
             </select>
-            <select className="input" aria-label="Onde" value={where} onChange={(e) => setWhere(e.target.value as typeof where)}>
-              <option value="work">Na obra toda ({count(cut)})</option>
-              <option value="page">Só na página aberta ({count((g) => cut(g) && here(g))})</option>
+            <select className="input" aria-label={tr`Onde`} value={where} onChange={(e) => setWhere(e.target.value as typeof where)}>
+              <option value="work">{tr`Na obra toda (${count(cut)})`}</option>
+              <option value="page">{tr`Só na página aberta (${count((g) => cut(g) && here(g))})`}</option>
             </select>
-            <button className="btn" onClick={() => setOut(chosen.length ? new Set([...out, ...shown.map((g) => g.ids[0])]) : new Set())}>{chosen.length ? 'Desmarcar todos' : 'Marcar todos'}</button>
+            <button className="btn" onClick={() => setOut(chosen.length ? new Set([...out, ...shown.map((g) => g.ids[0])]) : new Set())}>{chosen.length ? tr`Desmarcar todos` : tr`Marcar todos`}</button>
           </div>
           <div className="max-h-[50vh] overflow-y-auto border-y border-line">
             {shown.map((g) => (
@@ -210,10 +217,10 @@ export function JoinDialog({ work, given, page, doc, version, busy, error, onJoi
                 <Pieces pieces={g.pieces} color={g.color} />
               </label>
             ))}
-            {!shown.length && <p className="text-muted py-3">Nada para juntar com essa escolha.</p>}
+            {!shown.length && <p className="text-muted py-3">{tr`Nada para juntar com essa escolha.`}</p>}
           </div>
           <ErrorNote>{error}</ErrorNote>
-          <button className="btn btn-primary mt-4" disabled={busy || !chosen.length} onClick={() => onJoin(chosen.map((g) => g.ids))}>{busy ? 'Juntando…' : `Juntar ${chosen.length === 1 ? '1 grupo' : `${chosen.length} grupos`}`}</button>
+          <button className="btn btn-primary mt-4" disabled={busy || !chosen.length} onClick={() => onJoin(chosen.map((g) => g.ids))}>{busy ? tr`Juntando…` : tr`Juntar ${chosen.length === 1 ? tr`1 grupo` : tr`${chosen.length} grupos`}`}</button>
         </>
       )}
     </Dialog>

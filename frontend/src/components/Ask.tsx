@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
+import { tr } from '../lang';
 import { FocusNote } from '../maps/shared';
 import { href } from '../route';
 import { Answer, AskKind, pageLabel, yearLabel } from '../types';
@@ -17,13 +18,13 @@ export function useAsk() {
   const ask = async (kind: AskKind, text: string) => {
     abort.current?.abort();
     const mine = (abort.current = new AbortController());
-    setState({ status: 'Buscando…', draft: '', answer: null, error: '' });
+    setState({ status: tr`Buscando…`, draft: '', answer: null, error: '' });
     try {
       await api.ask(kind, text, focus?.key ?? '', (ev) => {
         if (mine.signal.aborted) return;
         setState((s) => {
           if (ev.type === 'step') return { ...s, status: `${ev.title}: ${ev.detail}`, error: ev.status === 'error' ? ev.detail! : s.error };
-          if (ev.type === 'heartbeat') return { ...s, status: `O modelo está trabalhando há ${ev.seconds} s…` };
+          if (ev.type === 'heartbeat') return { ...s, status: tr`O modelo está trabalhando há ${ev.seconds} s…` };
           if (ev.type === 'text_delta') return { ...s, draft: s.draft + ev.delta };
           if (ev.type === 'error') return { ...s, status: '', error: ev.detail! };
           return { ...s, status: '', answer: ev as Answer };
@@ -40,12 +41,12 @@ export function useAsk() {
   return { ...state, ask, stop };
 }
 
-export const AskWhere = () => <FocusNote className="mt-2">A busca fica só nas obras de</FocusNote>;
+export const AskWhere = () => <FocusNote className="mt-2">{tr`A busca fica só nas obras de`}</FocusNote>;
 
 export function AskStatus({ status, draft, error, stop }: Pick<ReturnType<typeof useAsk>, 'status' | 'draft' | 'error' | 'stop'>) {
   return (
     <>
-      {status && <p role="status" className="text-muted my-3">{status} <button className="btn ml-2" onClick={stop}>Parar</button></p>}
+      {status && <p role="status" className="text-muted my-3">{status} <button className="btn ml-2" onClick={stop}>{tr`Parar`}</button></p>}
       <ErrorNote>{error}</ErrorNote>
       {status && draft && <Markdown>{draft}</Markdown>}
     </>
@@ -58,9 +59,9 @@ export function AnswerView({ answer, actions }: { answer: Answer; actions?: (eve
   const others = (works ?? []).filter((w) => !passages.some((p) => p.work_id === w.work_id));
   return (
     <div>
-      {collection && <p className="text-xs text-muted mb-3">Só nas obras da coleção {collection}.</p>}
-      {text && <div className="card p-4 mb-4"><Markdown>{text}</Markdown><p className="text-muted text-xs mt-3">{model_used}. Os números remetem aos trechos abaixo.</p></div>}
-      {!passages.length && !others.length && <p className="text-muted">Nada {collection ? 'nesta coleção' : 'no acervo'} usa essas palavras. Tente outras, ou no idioma da obra.</p>}
+      {collection && <p className="text-xs text-muted mb-3">{tr`Só nas obras da coleção ${collection}.`}</p>}
+      {text && <div className="card p-4 mb-4"><Markdown>{text}</Markdown><p className="text-muted text-xs mt-3">{tr`${model_used}. Os números remetem aos trechos abaixo.`}</p></div>}
+      {!passages.length && !others.length && <p className="text-muted">{tr`Nada ${collection ? tr`nesta coleção` : tr`no acervo`} usa essas palavras. Tente outras, ou no idioma da obra.`}</p>}
       {passages.map((p, i) => (
         <article key={i} className="border-t border-line py-3">
           <div className="flex gap-2 text-xs mb-1.5">
@@ -69,14 +70,14 @@ export function AnswerView({ answer, actions }: { answer: Answer; actions?: (eve
           </div>
           <p className="quote">{p.quote}</p>
           <div className="flex flex-wrap items-center gap-3 mt-2">
-            {p.cited.length > 0 && <span className="text-muted text-xs flex-1">Cita {[...new Set(p.cited.map((c) => c.author))].join('; ')}</span>}
+            {p.cited.length > 0 && <span className="text-muted text-xs flex-1">{tr`Cita`} {[...new Set(p.cited.map((c) => c.author))].join('; ')}</span>}
             {p.event_id && (actions ? actions(p.event_id) : <EvidenceButton eventId={p.event_id} />)}
           </div>
         </article>
       ))}
       {others.length > 0 && (
         <section className="mt-5">
-          <h3 className="font-semibold mb-2">Outras obras que usam essas palavras</h3>
+          <h3 className="font-semibold mb-2">{tr`Outras obras que usam essas palavras`}</h3>
           {others.map((w) => (
             <p key={w.work_id} className="mb-2"><a className="link" href={href('biblioteca', w.work_id)}>{w.title} ({yearLabel(w.year)})</a><br /><span className="text-muted text-xs">{w.excerpt}</span></p>
           ))}

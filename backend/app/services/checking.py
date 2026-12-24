@@ -18,6 +18,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from app.language import say
 from app.services import bridge, corrections, held, highlights
 from app.services.citations.identify import Index
 from app.services.codebook import is_code, key_of
@@ -141,7 +142,7 @@ def reopen(conn: sqlite3.Connection, work_id: int) -> None:
 
 
 def _count(n: int, one: str, many: str) -> List[str]:
-    return [f"{n} {one if n == 1 else many}"] if n else []
+    return [f"{n} {say(one if n == 1 else many)}"] if n else []
 
 
 def _differences(conn: sqlite3.Connection, work_id: int, state: Row) -> List[str]:

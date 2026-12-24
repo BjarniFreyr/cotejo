@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.db import DATA_DIR, ROOT_DIR, db_session, insert_row
+from app.language import say
 from app.services import abnt, checking, codes, excerpts, maps
 from app.services.codebook import above, key_of, order, path_of
 from app.services.documents import resolve_document
@@ -140,7 +141,7 @@ def status(conn: sqlite3.Connection, collection: str = "") -> Row:
             "taken_at": last["taken_at"] if last else "", "documents": json.loads(last["documents_json"]) if last else [],
         }
         if w not in closed:
-            groups["open"].append({**entry, "why": f"reabriu: {closings[w]['reopened']}" if w in closings else "ainda não foi fechada"})
+            groups["open"].append({**entry, "why": say("reabriu: {}", closings[w]["reopened"]) if w in closings else say("ainda não foi fechada")})
         elif w not in gathered:
             continue
         elif not last:

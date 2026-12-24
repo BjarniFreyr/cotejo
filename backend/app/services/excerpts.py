@@ -9,6 +9,7 @@ import re
 import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from app.language import say
 from app.services import abnt, docx, held, maps, primary_sources
 from app.services.codebook import has_codes, is_code, key_of, listed
 from app.services.epub import page_of_cfi
@@ -136,7 +137,7 @@ def page_label(item: Dict[str, Any]) -> str:
     """The page to cite. The count of the file is not one, so it says so."""
     if item["printed_page"]:
         return item["printed_page"] if "§" in item["printed_page"] else f"p. {item['printed_page']}"
-    return f"p. {item['page_num']} do PDF" if item["page_num"] and not item["in_flow"] else ""
+    return say("p. {} do PDF", item["page_num"]) if item["page_num"] and not item["in_flow"] else ""
 
 
 def _inside(text: str) -> str:
@@ -176,10 +177,10 @@ def export(conn: sqlite3.Connection, title: str, ids: Sequence[str], cites: bool
             if item["text"]:
                 paragraphs.append(("quote" if len(item["text"]) > LONG else "comment", [(f"{quotation(item['text'], said)}.", "")]))
             if item["comment"]:
-                paragraphs.append(("comment", [("Comentário: ", "b"), (item["comment"] + ("" if item["text"] else f" {said}"), "")]))
+                paragraphs.append(("comment", [(say("Comentário: "), "b"), (item["comment"] + ("" if item["text"] else f" {said}"), "")]))
             if cites and item["cites"]:
-                paragraphs.append(("comment", [("Cita: ", "b"), (f"{item['cites']}.", "")]))
+                paragraphs.append(("comment", [(say("Cita: "), "b"), (f"{item['cites']}.", "")]))
     if len(groups) > 1:
-        paragraphs.append(("heading", [("REFERÊNCIAS", "")]))
+        paragraphs.append(("heading", [(say("REFERÊNCIAS"), "")]))
         paragraphs += [("reference", runs) for runs in sorted((abnt.reference(r) for r in records.values()), key=abnt.sort_key)]
     return docx.write(paragraphs)

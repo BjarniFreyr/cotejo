@@ -4,6 +4,7 @@ import { useShared } from '../App';
 import { CodePicker } from '../codes/CodePicker';
 import { openCodesWindow } from '../codes/popout';
 import { find, keysOf } from '../codes/shared';
+import { tr } from '../lang';
 import { Appearance, useLook, usePanelsOpen } from '../reader/Appearance';
 import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel } from '../reader/CitationPanel';
 import { ClosingDialog } from '../reader/Closing';
@@ -16,6 +17,8 @@ import { PageBox } from '../reader/PageBox';
 import type { Target } from '../reader/PdfPages';
 import { ProfileFields, howItCites } from '../reader/Profile';
 import { Search } from '../reader/Search';
+import { Trail } from '../reader/Trail';
+import { trailOf } from './Found';
 import { DivisionButtons, Opened, Second } from '../reader/Second';
 import { Direction, Splitter, usePanels } from '../reader/Splitter';
 import { Point, Range, before, beginningOf, citedKey, doubtsOf, forgetPages, highlightsAt, isAway, loadPage, passageOf, pageNow, plainText, refreshPage, usePassage, whatIsAt, whereLeft } from '../reader/text';
@@ -45,10 +48,10 @@ export function Reader() {
   });
 
   if (!data) return <Loading error={error} />;
-  if (!id && !readable.length) return <Empty title="Nenhum arquivo para ler">Importe um PDF ou traga uma obra do Zotero, e ela abre aqui, ao lado das citações.</Empty>;
+  if (!id && !readable.length) return <Empty title={tr`Nenhum arquivo para ler`}>{tr`Importe um PDF ou traga uma obra do Zotero, e ela abre aqui, ao lado das citações.`}</Empty>;
   const picker = (
-    <select className="input flex-1 min-w-40" aria-label="Obra" value={id} onChange={(e) => go('leitor', e.target.value)}>
-      {!readable.some((w) => String(w.id) === id) && <option value={id}>Escolha uma obra</option>}
+    <select className="input flex-1 min-w-40" aria-label={tr`Obra`} value={id} onChange={(e) => go('leitor', e.target.value)}>
+      {!readable.some((w) => String(w.id) === id) && <option value={id}>{tr`Escolha uma obra`}</option>}
       {readable.map((w) => <option key={w.id} value={w.id}>{w.title} ({yearLabel(w.year)})</option>)}
     </select>
   );
@@ -75,16 +78,16 @@ function Book({ id, picker, readable }: { id: number; picker: ReactNode; readabl
   return <Desk work={work.data} marks={highlights.data} picker={picker} readable={readable} version={version} onWork={work.set} onMarks={highlights.set} onReread={() => setVersion(forgetPages())} />;
 }
 
-const SHOW = { all: 'Todas', marked: 'Nos meus destaques', coded: 'Nos trechos codificados', doubtful: 'A conferir', suggested: 'Com sugestão da IA', nowhere: 'Sem posição', reviewed: 'Revistas por você', sample: 'Amostra para o gabarito' };
+const SHOW = { all: tr`Todas`, marked: tr`Nos meus destaques`, coded: tr`Nos trechos codificados`, doubtful: tr`A conferir`, suggested: tr`Com sugestão da IA`, nowhere: tr`Sem posição`, reviewed: tr`Revistas por você`, sample: tr`Amostra para o gabarito` };
 type Show = keyof typeof SHOW;
 /** What the address may ask to see: `#/leitor/2?f=destaques`. */
 const ASKED: Record<string, Show> = { conferir: 'doubtful', destaques: 'marked', codificados: 'coded' };
 /** Where a citation stays after it is checked; from the other queues it leaves. */
 const STAYS: Show[] = ['all', 'reviewed', 'marked', 'coded'];
 const UNDO: Record<Undoable['action'], string> = {
-  confirm: 'a confirmação', update: 'a correção', resize: 'a mudança de trecho', split: 'a divisão', merge: 'a junção', reject: 'a exclusão', create: 'a citação criada',
+  confirm: tr`a confirmação`, update: tr`a correção`, resize: tr`a mudança de trecho`, split: tr`a divisão`, merge: tr`a junção`, reject: tr`a exclusão`, create: tr`a citação criada`,
 };
-const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: 'o destaque criado', update: 'a mudança no destaque', delete: 'a exclusão do destaque', code: 'a mudança nos códigos', join: 'a junção de destaques' };
+const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: tr`o destaque criado`, update: tr`a mudança no destaque`, delete: tr`a exclusão do destaque`, code: tr`a mudança nos códigos`, join: tr`a junção de destaques` };
 const LAST_COLOR = 'cotejo.cor';
 const DIRECTION = 'cotejo.divisao';
 /** Whether a file of the works can be shown: the text of an EPUB is kept once it is read. */
@@ -166,6 +169,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const [fromNote, setFromNote] = useState<number | null>(null);
   const [mode, setMode] = useState<'edit' | 'merge' | null>(null);
   const [found, setFound] = useState<Range | null>(null);
+  const [trail, setTrail] = useState(() => trailOf(work.id));
   /** A stretch of the text asked for in the address, as `t=page.offset.page.offset`: a word found in a map. */
   const pointed = useMemo(() => rangeIn(params.get('t')), [params.get('t')]);
   const held = usePassage(marked && onText(marked) && !marked.embedded ? marked : null, version);
@@ -345,7 +349,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     else if (marked && !marked.embedded && !keysOf(marked).includes(path.toLowerCase())) putCode([marked.id], path);
   };
   const startSequence = (among = marks) => {
-    setOnly({ ...WITHOUT_CODE, color: among === marks ? only.color : '' });
+    setOnly({ ...WITHOUT_CODE, colors: among === marks ? only.colors : [] });
     setSequence(true);
     const queue = among.filter((h) => passes(h, WITHOUT_CODE));
     const next = queue.find((h) => h.document_id === file?.id && h.page_num >= page) ?? queue[0];
@@ -355,14 +359,14 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const following1 = marked && onText(marked) && !marked.embedded ? highlights[highlights.indexOf(marked) + 1] : undefined;
   const joinable = following1 && onText(following1) && !following1.embedded && following1.document_id === marked!.document_id ? following1 : undefined;
   const join = (groups: number[][]) => mark(() => api.joinHighlights(work.id, groups).then((r) => {
-    if (r.left) { setCopied(`${r.left} não puderam ser juntados.`); setTimeout(() => setCopied(''), 4000); }
+    if (r.left) { setCopied(tr`${r.left} não puderam ser juntados.`); setTimeout(() => setCopied(''), 4000); }
     return r;
   }), (r) => { setJoining(null); setPicked(new Set()); if (groups.length === 1 && marked) selectMark(r.changed[0], 'stay', true); });
 
   const [copied, setCopied] = useState('');
   const copy = (text: () => Promise<string>) => run(async () => {
     await navigator.clipboard.writeText(await text());
-    setCopied('Copiado.');
+    setCopied(tr`Copiado.`);
     setTimeout(() => setCopied(''), 1600);
   });
   const copyWithReference = (range: Range) => copy(async () => (await api.quote(file!.id, ...range)).with_reference);
@@ -448,7 +452,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const dismissMissing = () => !busy && run(async () => { const ai = await api.dismissSuggestion(absent!.id); onWork({ ...work, ai }); afterMissing(ai.suggestions); });
 
   const markIsLast = !!all.undoable && (!work.undoable || all.undoable.at >= work.undoable.at);
-  const undoLabel = markIsLast ? UNDO_MARK[all.undoable!.action] : work.undoable && (work.undoable.works > 1 ? `a correção em ${work.undoable.works} obras` : UNDO[work.undoable.action]);
+  const undoLabel = markIsLast ? UNDO_MARK[all.undoable!.action] : work.undoable && (work.undoable.works > 1 ? tr`a correção em ${work.undoable.works} obras` : UNDO[work.undoable.action]);
   const undo = () => markIsLast ? !busy && mark(() => api.undoHighlight(all.undoable!.id), (r) => { if (r.changed.length > 10) return; if (r.changed[0]) selectMark(r.changed[0], null, true); else if (marked) select(null, 'stay', true); }) : work.undoable && correct(() => api.undoCorrection(work.undoable!.id), (r) => select(r.changed[0] ?? null, null, true));
   const splitAt = selection && selected && passageOf(selected) && before(passageOf(selected)![0], selection[0]) && before(selection[0], passageOf(selected)![1]) ? selection[0] : null;
   const split = (at: Range[0] | null) => correct(() => api.splitCitation(selected!.id, at), () => setMode('edit'));
@@ -537,7 +541,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const workBeside = (id: number) => run(async () => {
     const { title, documents } = await api.work(id);
     const d = documents.find((x) => x.is_main && showable(x)) ?? documents.find(showable);
-    if (!d) throw new Error('O arquivo da obra citada não está no caminho indicado.');
+    if (!d) throw new Error(tr`O arquivo da obra citada não está no caminho indicado.`);
     setSecond({ document: d.id, work: { id, title }, target: whereLeft(d), note: null });
   });
   // What is being written, and what went wrong, are only shown in the panel.
@@ -554,7 +558,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   /** What a code would go to now: the passage just marked, the selected highlight, or those ticked in the list. */
   const ticked = tab === 'highlights' ? marks.filter((h) => picked.has(h.id)).map((h) => h.id) : [];
   const aim: number[] | 'selection' | null = selection ? 'selection' : marked ? [marked.id] : ticked.length ? ticked : null;
-  const locked = aim === 'selection' ? (shown?.in_zotero ? '' : 'Os destaques ficam no Zotero, e este arquivo não veio de lá.') : aim && marked?.embedded ? 'Este destaque está dentro do arquivo PDF, e só pode ser visto.' : '';
+  const locked = aim === 'selection' ? (shown?.in_zotero ? '' : tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.`) : aim && marked?.embedded ? tr`Este destaque está dentro do arquivo PDF, e só pode ser visto.` : '';
   const aimKey = aim === 'selection' ? `${file?.id}:${selection}` : `${aim}`;
   const aimText = aim === 'selection' ? shown && plainText(pagesOf(shown.id, selection!, version), selection!) : aim && aim.length === 1 && (highlights.find((h) => h.id === aim[0])?.text || marked?.comment);
   // A citation being written keeps the passage, and the code would take it away.
@@ -568,13 +572,13 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       if (marked && o.to === href('leitor', work.id, { h: marked.id })) showMark(marked);
       return;
     }
-    if (busy) return 'O Leitor ainda está gravando a mudança anterior.';
+    if (busy) return tr`O Leitor ainda está gravando a mudança anterior.`;
     if (o.do === 'undo') {
-      if (!markIsLast || all.undoable!.id !== o.id) return 'Já houve outra mudança no Leitor. Desfaça por lá.';
+      if (!markIsLast || all.undoable!.id !== o.id) return tr`Já houve outra mudança no Leitor. Desfaça por lá.`;
       undo();
       return '';
     }
-    if (!aim || locked || creating || aimKey !== o.aim) return 'O que estava selecionado mudou no Leitor. Nada foi aplicado.';
+    if (!aim || locked || creating || aimKey !== o.aim) return tr`O que estava selecionado mudou no Leitor. Nada foi aplicado.`;
     if (aim === 'selection') codeSelection(o.path);
     else if (codesOn(aim).has(o.path.toLowerCase()) !== o.on) putCode(aim, o.path, o.stay || aim.length > 1); // those ticked stay so, for the next code
     return '';
@@ -595,32 +599,33 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   return (
     <div className="h-full flex flex-col">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line">
-        <button className="btn" aria-pressed={aside} onClick={() => toggle('aside')}>Sumário</button>
+        <button className="btn" aria-pressed={aside} onClick={() => toggle('aside')}>{tr`Sumário`}</button>
         {picker}
         {files.length > 1 && (
-          <select className="input max-w-52" aria-label="Arquivo" value={file?.id} onChange={(e) => go('leitor', work.id, { d: e.target.value })}>
-            {files.map((d) => <option key={d.id} value={d.id}>{d.name}{d.is_main ? ' (o das citações)' : ''}</option>)}
+          <select className="input max-w-52" aria-label={tr`Arquivo`} value={file?.id} onChange={(e) => go('leitor', work.id, { d: e.target.value })}>
+            {files.map((d) => <option key={d.id} value={d.id}>{d.name}{d.is_main ? tr` (o das citações)` : ''}</option>)}
           </select>
         )}
         {shown?.format === 'pdf' && <PageBox pages={shown.pages} page={page} onGo={(p) => jump(p, null)} />}
         {shown && (
           <span className="inline-flex">
-            <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} aria-label="Diminuir" title="Diminuir (Ctrl+−, ou Ctrl e a roda do mouse)">−</button>
-            <button className="btn rounded-none border-x-0 w-14 px-0 tabular-nums" onClick={() => zoom.to(1)} title="Voltar a 100% (Ctrl+0)">{Math.round(zoom.zoom * 100)}%</button>
-            <button className="btn rounded-l-none" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} aria-label="Aumentar" title="Aumentar (Ctrl++, ou Ctrl e a roda do mouse)">+</button>
+            <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} aria-label={tr`Diminuir`} title={tr`Diminuir (Ctrl+−, ou Ctrl e a roda do mouse)`}>−</button>
+            <button className="btn rounded-none border-x-0 w-14 px-0 tabular-nums" onClick={() => zoom.to(1)} title={tr`Voltar a 100% (Ctrl+0)`}>{Math.round(zoom.zoom * 100)}%</button>
+            <button className="btn rounded-l-none" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} aria-label={tr`Aumentar`} title={tr`Aumentar (Ctrl++, ou Ctrl e a roda do mouse)`}>+</button>
           </span>
         )}
-        {shown?.format === 'pdf' && <button className="btn" aria-pressed={zoom.fit} onClick={zoom.toggleFit} title="A página ocupa toda a coluna, e acompanha quando ela muda de largura">Ajustar à largura</button>}
+        {shown?.format === 'pdf' && <button className="btn" aria-pressed={zoom.fit} onClick={zoom.toggleFit} title={tr`A página ocupa toda a coluna, e acompanha quando ela muda de largura`}>{tr`Ajustar à largura`}</button>}
         {shown && <Appearance look={look} onLook={setLook} epub={shown.format === 'epub'} focus={focus} onFocus={toggleFocus} />}
         {shown && <DivisionButtons value={division} onChange={divide} />}
-        <button className="btn" disabled={!undoLabel || busy} onClick={undo} title={undoLabel ? `Desfazer ${undoLabel} (Ctrl+Z)` : 'Nada para desfazer'}>Desfazer</button>
-        {inMarks.marked.size > 0 && <button className="btn btn-primary" disabled={!toCheck} onClick={() => startReview('marked')} title="Uma de cada vez, só as citações que caem nos seus destaques">Conferir nos destaques {toCheck || ''}</button>}
-        <button className={`btn ${inMarks.marked.size ? '' : 'btn-primary'}`} disabled={!doubtful} onClick={() => startReview('doubtful')} title="Uma de cada vez, só as citações em que o programa tem dúvida">Conferir dúvidas {doubtful || ''}</button>
-        {checking && highlights.length > 0 && <button className="btn" onClick={() => setClosing(true)} title={checking.closing.reopened && `Reabriu: ${checking.closing.reopened}`}>{!checking.closing.closed_at ? 'Fechar a obra' : checking.closing.reopened ? 'Obra reaberta' : '✓ Obra fechada'}</button>}
-        <button className="btn" onClick={() => openCodesWindow()} title="A árvore de códigos em uma janela ao lado, para codificar o que está selecionado aqui sem cobrir a página">Códigos em janela</button>
-        <button className="btn" aria-pressed={panel} onClick={() => toggle('panel')} title={panel ? 'Esconder as citações e os destaques, para só ler' : 'Mostrar as citações e os destaques'}>Painel</button>
+        <button className="btn" disabled={!undoLabel || busy} onClick={undo} title={undoLabel ? tr`Desfazer ${undoLabel} (Ctrl+Z)` : tr`Nada para desfazer`}>{tr`Desfazer`}</button>
+        {inMarks.marked.size > 0 && <button className="btn btn-primary" disabled={!toCheck} onClick={() => startReview('marked')} title={tr`Uma de cada vez, só as citações que caem nos seus destaques`}>{tr`Conferir nos destaques ${toCheck || ''}`}</button>}
+        <button className={`btn ${inMarks.marked.size ? '' : 'btn-primary'}`} disabled={!doubtful} onClick={() => startReview('doubtful')} title={tr`Uma de cada vez, só as citações em que o programa tem dúvida`}>{tr`Conferir dúvidas ${doubtful || ''}`}</button>
+        {checking && highlights.length > 0 && <button className="btn" onClick={() => setClosing(true)} title={checking.closing.reopened && tr`Reabriu: ${checking.closing.reopened}`}>{!checking.closing.closed_at ? tr`Fechar a obra` : checking.closing.reopened ? tr`Obra reaberta` : tr`✓ Obra fechada`}</button>}
+        <button className="btn" onClick={() => openCodesWindow()} title={tr`A árvore de códigos em uma janela ao lado, para codificar o que está selecionado aqui sem cobrir a página`}>{tr`Códigos em janela`}</button>
+        <button className="btn" aria-pressed={panel} onClick={() => toggle('panel')} title={panel ? tr`Esconder as citações e os destaques, para só ler` : tr`Mostrar as citações e os destaques`}>{tr`Painel`}</button>
       </div>
 
+      {trail && <Trail trail={trail} page={page} onClose={() => setTrail(null)} />}
       <div className="flex-1 min-h-0 grid max-lg:overflow-y-auto lg:grid-cols-(--columns)" style={{ '--columns': columns(aside, panel, division), '--left': `${widths.left}px`, '--right': `${widths.right}px` } as CSSProperties}>
         {aside && (
           <div className="flex flex-col min-h-0 min-w-0 max-lg:h-80">
@@ -630,19 +635,19 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               </Search>
             ) : <div className="flex-1" />}
             <div className="border-t border-line p-3 space-y-2">
-              <input className="input w-full" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrar por autor, obra ou texto" aria-label="Filtrar" />
-              <select className="input w-full" aria-label="Quais citações" value={show} onChange={(e) => setShow(e.target.value as Show)}>
+              <input className="input w-full" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr`Filtrar por autor, obra ou texto`} aria-label={tr`Filtrar`} />
+              <select className="input w-full" aria-label={tr`Quais citações`} value={show} onChange={(e) => setShow(e.target.value as Show)}>
                 {(Object.keys(SHOW) as Show[]).map((k) => <option key={k} value={k}>{SHOW[k]} ({counts[k]})</option>)}
               </select>
-              <select className="input w-full" aria-label="Atitude" value={stance} onChange={(e) => setStance(e.target.value)}>
-                <option value="">Qualquer atitude</option>
+              <select className="input w-full" aria-label={tr`Atitude`} value={stance} onChange={(e) => setStance(e.target.value)}>
+                <option value="">{tr`Qualquer atitude`}</option>
                 {Object.entries(STANCES).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
               </select>
               {shown?.profile && <button className="link text-xs text-left" onClick={() => setRereading(true)}>{howItCites(shown.profile)}</button>}
               {review?.on && work.ai.read < work.ai.total && (
-                <p className="text-xs text-muted">A IA leu {work.ai.read} das {work.ai.total} notas desta obra. <button className="link" onClick={() => api.startAi(work.id).then(watchReview, () => {})}>Ler esta primeiro</button></p>
+                <p className="text-xs text-muted">{tr`A IA leu ${work.ai.read} das ${work.ai.total} notas desta obra.`} <button className="link" onClick={() => api.startAi(work.id).then(watchReview, () => {})}>{tr`Ler esta primeiro`}</button></p>
               )}
-              {highlights.length > 0 && <label className="flex gap-2 text-xs text-muted"><input type="checkbox" checked={showHighlights} onChange={(e) => setShowHighlights(e.target.checked)} />Mostrar meus destaques</label>}
+              {highlights.length > 0 && <label className="flex gap-2 text-xs text-muted"><input type="checkbox" checked={showHighlights} onChange={(e) => setShowHighlights(e.target.checked)} />{tr`Mostrar meus destaques`}</label>}
             </div>
           </div>
         )}
@@ -651,8 +656,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
         <div className="flex flex-col min-h-0 min-w-0 max-lg:h-[70vh]">
           {file && canShow && (file.status !== 'read' || (!!work.reading_only && !!file.is_main)) && (
             <p className="text-xs text-muted px-3 py-2 border-b border-line">
-              {file.is_main ? whyNoCitations(work, file) : 'As citações desta obra vêm de outro arquivo.'}{' '}
-              {file.status !== 'reading' && <button className="link" onClick={() => setRereading(true)}>Ler as citações deste arquivo</button>}
+              {file.is_main ? whyNoCitations(work, file) : tr`As citações desta obra vêm de outro arquivo.`}{' '}
+              {file.status !== 'reading' && <button className="link" onClick={() => setRereading(true)}>{tr`Ler as citações deste arquivo`}</button>}
             </p>
           )}
           <div className="flex-1 min-h-0 grid" style={halves(division)}>
@@ -664,9 +669,9 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {!panel && selection && shown && (
-            <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-3 py-2 flex items-center gap-2" role="group" aria-label="Trecho marcado">
-              {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} /><button className="btn btn-primary" disabled={busy} onClick={() => setCoding('selection')}>Codificar</button></>}
-              <button className="btn" onClick={() => setPanel(true)} title="Sublinhar, copiar com referência, criar citação">Abrir o painel</button>
+            <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-3 py-2 flex items-center gap-2" role="group" aria-label={tr`Trecho marcado`}>
+              {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} /><button className="btn btn-primary" disabled={busy} onClick={() => setCoding('selection')}>{tr`Codificar`}</button></>}
+              <button className="btn" onClick={() => setPanel(true)} title={tr`Sublinhar, copiar com referência, criar citação`}>{tr`Abrir o painel`}</button>
             </div>
           )}
           </div>
@@ -687,24 +692,24 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 {shown.in_zotero ? (
                   <div className="flex flex-wrap items-center gap-2 mb-3">
                     <Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />
-                    <button className="btn" disabled={busy} onClick={() => highlight('underline')} title="Com a última cor usada (tecla U)">Sublinhar</button>
-                    <button className="btn btn-primary" disabled={busy} onClick={() => setCoding('selection')} title="Destaca com a última cor usada e aplica um código (tecla E)">Codificar</button>
+                    <button className="btn" disabled={busy} onClick={() => highlight('underline')} title={tr`Com a última cor usada (tecla U)`}>{tr`Sublinhar`}</button>
+                    <button className="btn btn-primary" disabled={busy} onClick={() => setCoding('selection')} title={tr`Destaca com a última cor usada e aplica um código (tecla E)`}>{tr`Codificar`}</button>
                   </div>
-                ) : <p className="text-xs text-muted mb-3">Os destaques ficam no Zotero, e este arquivo não veio de lá.</p>}
+                ) : <p className="text-xs text-muted mb-3">{tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.`}</p>}
                 <div className="flex flex-wrap gap-1.5">
-                  <button className="btn" disabled={busy} onClick={() => copyWithReference(selection)} title="Ctrl+C copia só o texto">Copiar com referência</button>
-                  {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>Usar como trecho deste destaque</button>}
-                  <button className="btn" onClick={() => setCreating(true)}>Nova citação</button>
-                  {selected && <button className="btn" disabled={busy} onClick={() => correct(() => api.resizeCitation(selected.id, shown.id, ...selection))}>Usar como trecho desta citação</button>}
-                  {splitAt && <button className="btn" disabled={busy} onClick={() => split(splitAt)}>Dividir a partir daqui</button>}
-                  <button className="btn" onClick={() => setSelection(null)}>Cancelar</button>
+                  <button className="btn" disabled={busy} onClick={() => copyWithReference(selection)} title={tr`Ctrl+C copia só o texto`}>{tr`Copiar com referência`}</button>
+                  {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>{tr`Usar como trecho deste destaque`}</button>}
+                  <button className="btn" onClick={() => setCreating(true)}>{tr`Nova citação`}</button>
+                  {selected && <button className="btn" disabled={busy} onClick={() => correct(() => api.resizeCitation(selected.id, shown.id, ...selection))}>{tr`Usar como trecho desta citação`}</button>}
+                  {splitAt && <button className="btn" disabled={busy} onClick={() => split(splitAt)}>{tr`Dividir a partir daqui`}</button>}
+                  <button className="btn" onClick={() => setSelection(null)}>{tr`Cancelar`}</button>
                 </div>
                 </>
               )}
             </Selected>
           )}
           {selected && !creating ? (
-            <CitationPanel work={work} citation={selected} note={note?.id === selected.note_id ? note : null} citations={citations} position={index < 0 ? `fora do filtro (${citations.length})` : `${index + 1} de ${citations.length}`}
+            <CitationPanel work={work} citation={selected} note={note?.id === selected.note_id ? note : null} citations={citations} position={index < 0 ? tr`fora do filtro (${citations.length})` : tr`${index + 1} de ${citations.length}`}
               suggestion={suggestion} agreed={work.ai.agrees.includes(selected.id)} alike={alike} onAccept={accept}
               mode={mode} busy={busy} error={error} onMode={setMode} onSelect={(c) => select(c, c ? null : 'stay')} onStep={step} onConfirm={confirm} onReject={reject} onSplit={() => split(null)}
               onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
@@ -716,7 +721,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               })} />
           ) : marked && !creating ? (
             <HighlightPanel key={marked.id} highlight={marked} file={files.find((d) => d.id === marked.document_id) ?? work.documents.find((d) => d.id === marked.document_id)!} busy={busy} error={error}
-              position={marks.includes(marked) ? `${marks.indexOf(marked) + 1} de ${marks.length}` : `fora do filtro (${marks.length})`}
+              position={marks.includes(marked) ? tr`${marks.indexOf(marked) + 1} de ${marks.length}` : tr`fora do filtro (${marks.length})`}
               onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(false); select(null, 'stay'); }} onStep={stepMark} onShow={() => showMark(marked)}
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
@@ -727,12 +732,12 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 onSave={(c, body) => checkHere(c, api.updateCitation(c.id, body))} onCreate={createFrom} onComment={(n) => sayComment(n, true)} />
             </HighlightPanel>
           ) : lone && !creating ? (
-            <BareNotePanel work={work.id} bare={lone} note={note?.id === lone.id ? note : null} position={lone.is_comment ? 'só comentário' : `${bare.indexOf(lone) + 1} de ${bare.length}`} busy={busy} error={error}
+            <BareNotePanel work={work.id} bare={lone} note={note?.id === lone.id ? note : null} position={lone.is_comment ? tr`só comentário` : tr`${bare.indexOf(lone) + 1} de ${bare.length}`} busy={busy} error={error}
               creating={fromNote === lone.id} onCreating={(on) => setFromNote(on ? lone.id : null)} onStep={stepBare} onClose={() => selectBare(null, 'stay')} format={file?.format} onNoteBeside={noteBeside} onComment={(is) => sayComment(lone, is)}
               onShow={(what) => what === 'note' ? jump(...beginningOf(note!)) : jump(lone.marker_page, lone.marker_start)}
               onCreate={(body) => { const next = bareAfter(1); return createFrom(lone, body, () => selectBare(next, next ? null : 'stay')); }} />
           ) : absent && !creating ? (
-            <MissingPanel suggestion={absent} note={note?.id === absent.note_id ? note : null} position={`${missing.indexOf(absent) + 1} de ${missing.length}`} busy={busy} error={error}
+            <MissingPanel suggestion={absent} note={note?.id === absent.note_id ? note : null} position={tr`${missing.indexOf(absent) + 1} de ${missing.length}`} busy={busy} error={error}
               onStep={stepMissing} onClose={() => selectMissing(null)} onAccept={createMissing} onDismiss={dismissMissing} format={file?.format} onNoteBeside={noteBeside}
               onShow={(what) => what === 'note' ? jump(...beginningOf(note!)) : jump(note!.marker_page, note!.marker_start)} />
           ) : !creating && (
@@ -740,19 +745,19 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               <ErrorNote>{error}</ErrorNote>
               {note && (
                 <div className={`p-3 border-b border-line overflow-y-auto shrink-0 ${fromNote === note.id ? 'max-h-[75%]' : 'max-h-48'}`}>
-                  <p className="text-xs text-muted mb-1">Nota {note.number === '?' ? 'sem número legível' : note.number}. Nenhuma citação foi lida nela.</p>
+                  <p className="text-xs text-muted mb-1">{tr`Nota ${note.number === '?' ? tr`sem número legível` : note.number}. Nenhuma citação foi lida nela.`}</p>
                   <p className="text-xs mb-2">{note.text}</p>
                   {isAway(note, file?.format) && <p className="mb-2"><BesideButton onClick={() => noteBeside(note)} /></p>}
                   {fromNote === note.id ? <CitedForm key={note.id} work={work.id} about={note.text.slice(0, 120)} onCancel={() => setFromNote(null)} onSave={(body) => createFrom(note, body, (r) => select(r.changed[0], 'stay'))} />
-                    : <button className="btn" onClick={() => setFromNote(note.id)}>Criar citação…</button>}
+                    : <button className="btn" onClick={() => setFromNote(note.id)}>{tr`Criar citação…`}</button>}
                 </div>
               )}
               <div className="px-3 py-2 border-b border-line">
-                <Tabs value={tab} onChange={setTab} options={{ citations: `Citações (${citations.length})`, ...(missing.length || tab === 'missing' ? { missing: `Só a IA viu (${missing.length})` } : {}), ...(checking?.notes.length || tab === 'bare' ? { bare: `Sem citação (${bare.length})` } : {}), highlights: `Meus destaques (${marks.length})` } as Record<typeof tab, string>} />
+                <Tabs value={tab} onChange={setTab} options={{ citations: tr`Citações (${citations.length})`, ...(missing.length || tab === 'missing' ? { missing: tr`Só a IA viu (${missing.length})` } : {}), ...(checking?.notes.length || tab === 'bare' ? { bare: tr`Sem citação (${bare.length})` } : {}), highlights: tr`Meus destaques (${marks.length})` } as Record<typeof tab, string>} />
               </div>
               {tab === 'missing' ? (
                 <div className="overflow-y-auto flex-1">
-                  {!missing.length && <p className="text-muted p-4">Não há mais nenhuma citação que só a IA tenha visto nesta obra.</p>}
+                  {!missing.length && <p className="text-muted p-4">{tr`Não há mais nenhuma citação que só a IA tenha visto nesta obra.`}</p>}
                   {missing.map((s) => (
                     <a key={s.id} className="row block border-b border-line px-3 py-2 rounded-none" href={href('leitor', work.id, { s: s.id })}>
                       <span className="block font-medium truncate">{s.cited.cited_author_name}</span>
@@ -762,18 +767,18 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 </div>
               ) : tab === 'bare' ? (
                 <div className="overflow-y-auto flex-1">
-                  <p className="text-xs text-muted px-3 py-2 border-b border-line">{bare.length ? 'Notas chamadas nos seus destaques em que nenhuma citação foi reconhecida. Podem ser só comentário.' : 'Não há mais nenhuma nota para ver nos seus destaques.'}</p>
+                  <p className="text-xs text-muted px-3 py-2 border-b border-line">{bare.length ? tr`Notas chamadas nos seus destaques em que nenhuma citação foi reconhecida. Podem ser só comentário.` : tr`Não há mais nenhuma nota para ver nos seus destaques.`}</p>
                   {bare.map((n) => <BareRow key={n.id} work={work.id} note={n} />)}
-                  {comments.length > 0 && <details><summary className="text-xs text-muted px-3 py-2">Só comentário ({comments.length})</summary>{comments.map((n) => <BareRow key={n.id} work={work.id} note={n} />)}</details>}
+                  {comments.length > 0 && <details><summary className="text-xs text-muted px-3 py-2">{tr`Só comentário (${comments.length})`}</summary>{comments.map((n) => <BareRow key={n.id} work={work.id} note={n} />)}</details>}
                 </div>
               ) : tab === 'citations' ? (
                 <CitationList work={work} citations={citations} page={page} isDoubtful={isDoubtful}>
-                  {!citations.length && <p className="text-muted p-4">{work.citations.length ? (show === 'doubtful' && !doubtful ? 'Não há mais nada para conferir nesta obra.' : inHighlights && !counts[show] ? 'Nenhuma citação cai nesses trechos.' : 'Nenhuma citação com esse filtro.') : whyNoCitations(work, main)}</p>}
+                  {!citations.length && <p className="text-muted p-4">{work.citations.length ? (show === 'doubtful' && !doubtful ? tr`Não há mais nada para conferir nesta obra.` : inHighlights && !counts[show] ? tr`Nenhuma citação cai nesses trechos.` : tr`Nenhuma citação com esse filtro.`) : whyNoCitations(work, main)}</p>}
                 </CitationList>
               ) : (
                 <HighlightList work={work} all={highlights} marks={marks} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
                   busy={busy} onCode={setCoding} onSequence={() => startSequence()} onJoin={(ids) => setJoining({ ids: ids ?? null })}>
-                  {!marks.length && <p className="text-muted p-4">{highlights.length ? 'Nenhum destaque com esse filtro.' : work.zotero_key ? 'Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.' : 'Os destaques ficam no Zotero, e esta obra não veio de lá.'}</p>}
+                  {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
               )}
             </>
@@ -785,7 +790,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 
       {coding && (
         <CodePicker several applied={coding === 'selection' ? undefined : codesOn(coding)} onClose={() => setCoding(null)}
-          title={coding === 'selection' ? 'Codificar o trecho' : coding.length === 1 ? 'Codificar o destaque' : `Codificar ${coding.length} destaques`}
+          title={coding === 'selection' ? tr`Codificar o trecho` : coding.length === 1 ? tr`Codificar o destaque` : tr`Codificar ${coding.length} destaques`}
           onPick={(path, again) => { if (!again) setCoding(null); if (coding === 'selection') codeSelection(path, again); else putCode(coding, path, again); }} />
       )}
       {joining && (
@@ -799,11 +804,11 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       )}
 
       {rereading && file && (
-        <Dialog title={shown?.profile ? 'Como esta obra cita' : 'Ler as citações deste arquivo?'} onClose={() => { setRereading(false); setSystems({}); }}>
-          <p>{work.citations.length ? 'As citações atuais desta obra são substituídas pelas deste arquivo. As que você confirmou ou corrigiu ficam.' : 'O programa vai procurar as notas e as citações no texto.'}</p>
+        <Dialog title={shown?.profile ? tr`Como esta obra cita` : tr`Ler as citações deste arquivo?`} onClose={() => { setRereading(false); setSystems({}); }}>
+          <p>{work.citations.length ? tr`As citações atuais desta obra são substituídas pelas deste arquivo. As que você confirmou ou corrigiu ficam.` : tr`O programa vai procurar as notas e as citações no texto.`}</p>
           {shown?.profile && <ProfileFields profile={shown.profile} said={systems} onChange={setSystems} />}
           <ErrorNote>{error}</ErrorNote>
-          <button className="btn btn-primary mt-4" disabled={busy} onClick={reread}>{busy ? 'Lendo…' : shown?.profile ? 'Ler de novo' : 'Ler'}</button>
+          <button className="btn btn-primary mt-4" disabled={busy} onClick={reread}>{busy ? tr`Lendo…` : shown?.profile ? tr`Ler de novo` : tr`Ler`}</button>
         </Dialog>
       )}
     </div>
@@ -811,19 +816,19 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 }
 
 function whyNoCitations(work: WorkDetail, main?: WorkFile) {
-  if (!main) return 'As citações são lidas de PDF ou de EPUB, e esta obra não tem nenhum dos dois.';
-  if (work.reading_only && main.status !== 'error') return `Esta obra está no acervo só para leitura: as citações não foram extraídas.${main.status === 'read' ? '' : ' O texto dela ainda está na fila para ser lido.'}`;
-  if (main.status === 'pending') return 'As citações desta obra ainda não foram lidas: ela está na fila.';
-  if (main.status === 'reading') return 'As citações desta obra estão sendo lidas agora.';
-  if (main.status === 'error') return `As citações não foram lidas. ${main.error}`;
-  return 'Nenhuma citação foi encontrada nesta obra.';
+  if (!main) return tr`As citações são lidas de PDF ou de EPUB, e esta obra não tem nenhum dos dois.`;
+  if (work.reading_only && main.status !== 'error') return tr`Esta obra está no acervo só para leitura: as citações não foram extraídas.${main.status === 'read' ? '' : tr` O texto dela ainda está na fila para ser lido.`}`;
+  if (main.status === 'pending') return tr`As citações desta obra ainda não foram lidas: ela está na fila.`;
+  if (main.status === 'reading') return tr`As citações desta obra estão sendo lidas agora.`;
+  if (main.status === 'error') return tr`As citações não foram lidas. ${main.error}`;
+  return tr`Nenhuma citação foi encontrada nesta obra.`;
 }
 
 function NoPages({ work, file }: { work: WorkDetail; file?: WorkFile }) {
-  if (file) return <Empty title="Arquivo não encontrado">O arquivo não está no caminho indicado. As citações e os destaques continuam ao lado.</Empty>;
+  if (file) return <Empty title={tr`Arquivo não encontrado`}>{tr`O arquivo não está no caminho indicado. As citações e os destaques continuam ao lado.`}</Empty>;
   return (
-    <Empty title="Esta obra não tem PDF nem EPUB">
-      {work.documents.length ? work.documents.filter((d) => d.zotero_key).map((d) => <a key={d.id} className="btn" href={zoteroLink(d)}>Abrir o {d.format.toUpperCase()} no Zotero</a>) : 'Só a referência está no acervo.'}
+    <Empty title={tr`Esta obra não tem PDF nem EPUB`}>
+      {work.documents.length ? work.documents.filter((d) => d.zotero_key).map((d) => <a key={d.id} className="btn" href={zoteroLink(d)}>{tr`Abrir o ${d.format.toUpperCase()} no Zotero`}</a>) : tr`Só a referência está no acervo.`}
     </Empty>
   );
 }
@@ -837,7 +842,7 @@ function Selected({ doc, version, range, children }: { doc: number; version: num
   const contents = pagesOf(doc, range, version);
   return (
     <div className="p-3 border-b border-line bg-raised/50 overflow-y-auto max-h-full">
-      <p className="text-xs text-muted mb-1">Trecho marcado</p>
+      <p className="text-xs text-muted mb-1">{tr`Trecho marcado`}</p>
       <p className="quote line-clamp-4 mb-3">{plainText(contents, range)}</p>
       {children}
     </div>
@@ -846,7 +851,7 @@ function Selected({ doc, version, range, children }: { doc: number; version: num
 
 const BareRow = ({ work, note: n }: { work: number; note: BareNote }) => (
   <a className="row block border-b border-line px-3 py-2 rounded-none" href={href('leitor', work, { n: n.id })}>
-    <span className="block font-medium">Nota {n.number}</span>
+    <span className="block font-medium">{tr`Nota ${n.number}`}</span>
     <span className="text-xs text-muted line-clamp-2">{n.text}</span>
   </a>
 );
@@ -862,12 +867,12 @@ function CitationList({ work, citations, page, isDoubtful, children }: { work: W
         <a key={c.id} data-id={c.id} className="row block border-b border-line px-3 py-2 rounded-none" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 54px' }}
           href={href('leitor', work.id, { c: c.id })} onClick={() => { lastSeen = c.id; }}>
           <span className="flex gap-2 items-baseline">
-            <span className="font-medium flex-1 truncate">{c.cited_author_name || 'Autor não identificado'}</span>
+            <span className="font-medium flex-1 truncate">{c.cited_author_name || tr`Autor não identificado`}</span>
             <span className="text-muted text-xs whitespace-nowrap max-w-32 truncate">{pageLabel(c)}</span>
           </span>
           <span className="flex gap-2 text-xs text-muted">
             <span className="truncate flex-1">{c.cited_title}{c.cited_year ? `, ${c.cited_year}` : ''}</span>
-            <span className="whitespace-nowrap">{[c.review ? 'revista' : isDoubtful(c) && 'a conferir', !c.start_page && 'sem posição'].filter(Boolean).join(' · ')}</span>
+            <span className="whitespace-nowrap">{[c.review ? tr`revista` : isDoubtful(c) && tr`a conferir`, !c.start_page && tr`sem posição`].filter(Boolean).join(' · ')}</span>
           </span>
         </a>
       ))}

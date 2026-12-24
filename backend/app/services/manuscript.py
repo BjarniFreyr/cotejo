@@ -22,6 +22,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.db import json_loads
+from app.language import exact, say
 from app.services import abnt, docx, zotero
 from app.services.citations import author_date
 from app.services.citations.author_date import PAGES, PAREN_RE, Mention
@@ -859,7 +860,10 @@ def get(conn: sqlite3.Connection, manuscript_id: int) -> Dict[str, Any]:
     row = conn.execute("SELECT * FROM manuscripts WHERE id = ?", (manuscript_id,)).fetchone()
     if not row:
         raise LookupError("Esta revisão não existe mais.")
-    return {"id": row["id"], "name": row["name"], "reviewed_at": row["reviewed_at"], "dismissed": json_loads(row["dismissed_json"], []), **json.loads(row["review_json"])}
+    found = json.loads(row["review_json"])
+    for f in found["findings"]:  # kept in Portuguese, whatever the language of that day; the title is often a text of the chapter
+        f.update(title=(say if f["kind"] == "apud" else exact)(f["title"]), detail=say(f["detail"]))
+    return {"id": row["id"], "name": row["name"], "reviewed_at": row["reviewed_at"], "dismissed": json_loads(row["dismissed_json"], []), **found}
 
 
 def listed(conn: sqlite3.Connection) -> List[Dict[str, Any]]:

@@ -9,14 +9,15 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 from app.services.names import strip_accents
 from app.services.pages import Page, flow, load_pages
 
-STOPWORDS = set(
+SMALL_WORDS = set(
     """a à ao aos as às até com como da das de dela dele do dos e é ela ele em entre era essa esse esta este eu foi
     foram há isso isto já mais mas me mesmo meu muito na não nas nem no nos num numa o os ou para pela pelas pelo pelos
     por porque qual quais quando que quem se sem ser seu seus são só sobre sua suas também tem teve um uma uns umas
-    autor autores obra obras livro texto diz dizem fala falam
     an and are at be but by can did do does for from had has have he her his how in into is it its not of on or she
     than that the their them they this to was were what when where which who why will with""".split()
 )
+# What a question says of the works, and not of its subject.
+STOPWORDS = SMALL_WORDS | set("autor autores obra obras livro texto diz dizem fala falam".split())
 
 
 def keywords(text: str, limit: int = 12) -> List[str]:

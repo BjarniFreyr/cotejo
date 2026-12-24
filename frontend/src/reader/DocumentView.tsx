@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { tr } from '../lang';
 import type { Citation, DocumentInfo, Note, PageContent, PageInfo } from '../types';
 import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
 import { PdfPages, Target } from './PdfPages';
-import { COLOURS, Point, Range, leaveAt, markerOf, onPage, passageOf, usePage } from './text';
+import { COLOURS, Point, Range, leaveAt, markerOf, passageOf, piecesOf, usePage } from './text';
 import { useWheelZoom } from './zoom';
 
 export interface ViewProps {
@@ -46,7 +47,7 @@ export function DocumentView(props: ViewProps) {
   return props.doc.format === 'epub' ? <Chapter {...props} /> : <PdfPages {...props} />;
 }
 
-const nameOf = (doc: DocumentInfo, page: PageInfo) => doc.outline.find((o) => o.page_num === page.page_num)?.title ?? `Parte ${page.page_num}`;
+const nameOf = (doc: DocumentInfo, page: PageInfo) => doc.outline.find((o) => o.page_num === page.page_num)?.title ?? tr`Parte ${page.page_num}`;
 
 /** An EPUB has no pages, so it is shown a chapter at a time, as text. */
 function Chapter(props: ViewProps) {
@@ -111,10 +112,10 @@ function Chapter(props: ViewProps) {
 
   const step = (by: number) => {
     const next = doc.pages[num - 1 + by];
-    return <button className="btn" disabled={!next} onClick={() => setNum(next.page_num)} title={next && nameOf(doc, next)}>{by < 0 ? 'Capítulo anterior' : 'Próximo capítulo'}</button>;
+    return <button className="btn" disabled={!next} onClick={() => setNum(next.page_num)} title={next && nameOf(doc, next)}>{by < 0 ? tr`Capítulo anterior` : tr`Próximo capítulo`}</button>;
   };
   return (
-    <div ref={box} className="flex-1 min-h-0 overflow-auto [overflow-anchor:none] outline-none" tabIndex={0} aria-label="Texto" onScroll={() => { hold(box.current!.clientHeight / 3); leave(); }} style={THEMES[look.theme].text}>
+    <div ref={box} className="flex-1 min-h-0 overflow-auto [overflow-anchor:none] outline-none" tabIndex={0} aria-label={tr`Texto`} onScroll={() => { hold(box.current!.clientHeight / 3); leave(); }} style={THEMES[look.theme].text}>
       <div className="mx-auto px-6 py-6" style={{ fontSize: `${17 * zoom}px`, maxWidth: `${WIDTHS[look.width].rem * zoom}rem` }}>
         <div className="flex justify-between mb-6">{step(-1)}{step(1)}</div>
         {content?.page_num === num ? <Text {...props} content={content} /> : <Loading />}
@@ -133,8 +134,7 @@ function Text({ content, citations, isDoubtful, selected, note, selection, found
   const layers = useMemo(() => {
     const all: Layer[] = [];
     const add = (range: Range | null, style: React.CSSProperties, more: Partial<Layer> = {}) => {
-      const part = onPage(range, content);
-      if (part) all.push({ start: part[0], end: part[1], style, ...more });
+      for (const [start, end] of piecesOf(range, content)) all.push({ start, end, style, ...more });
     };
     for (const [start, end, kind] of content.format!.marks) if (FORMATS[kind]) all.push({ start, end, style: FORMATS[kind] });
     if (showHighlights) for (const h of content.highlights) if (h.start != null) {
@@ -202,7 +202,7 @@ function Text({ content, citations, isDoubtful, selected, note, selection, found
               const label = breaks.find(([o]) => o === a)?.[1];
               return (
                 <span key={a}>
-                  {label && <span className="text-xs text-muted select-none mx-1 border border-line rounded px-1" title="Começo da página impressa">p. {label}</span>}
+                  {label && <span className="text-xs text-muted select-none mx-1 border border-line rounded px-1" title={tr`Começo da página impressa`}>p. {label}</span>}
                   <span data-o={a} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
                 </span>
               );

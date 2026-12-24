@@ -18,6 +18,7 @@ from collections import Counter, OrderedDict
 from typing import Any, Dict, Iterable, List, Literal, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.db import insert_row
+from app.language import say
 from app.services import maps
 from app.services.citations.bibliography import _sections
 from app.services.citations.notes import lines_of
@@ -310,8 +311,8 @@ def start(conn: sqlite3.Connection, kind: Kind) -> None:
     """Puts in the list the suggestions it does not have."""
     there = {r["name"].lower() for r in conn.execute("SELECT name FROM vocabulary WHERE kind = ?", (kind,))}
     for name, variants in STARTERS[kind].items():
-        if name.lower() not in there:
-            save(conn, kind, name, variants.split(","))
+        if not there & {name.lower(), say(name).lower()}:
+            save(conn, kind, say(name), variants.split(","))
 
 
 # --------------------------------------------------------------------------- what is asked

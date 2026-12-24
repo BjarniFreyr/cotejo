@@ -8,6 +8,7 @@ import sqlite3
 from collections import defaultdict
 from typing import Any, Dict, List, Literal, Optional, Set
 
+from app.language import say
 from app.services.codebook import order
 
 By = Literal["collection", "current"]
@@ -44,5 +45,5 @@ def groups(conn: sqlite3.Connection, by: By, inside: str = "", only: Optional[Se
     every = only if only is not None else {r[0] for r in conn.execute("SELECT id FROM works")}
     found = [{"key": k, "label": names[k], "works": sorted(works), "more": bool(children[k])} for k in sorted(children[inside], key=lambda k: order(names[k])) if (works := works_of(k) & every)]
     if left := every - {w for g in found for w in g["works"]}:
-        found.append({"key": "", "label": f"Só em {names[inside]}" if inside else NONE[by], "works": sorted(left), "more": False})
+        found.append({"key": "", "label": say("Só em {}", names[inside]) if inside else say(NONE[by]), "works": sorted(left), "more": False})
     return found

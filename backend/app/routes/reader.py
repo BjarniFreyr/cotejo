@@ -135,6 +135,8 @@ def get_page(document_id: int, num: int) -> Dict[str, Any]:
         "text": page.text,
         "words": [[w.start, w.end, w.x0, w.y0, w.x1, w.y1] for w in page.words],
         "format": page.format or None,
+        "body": [page.body_start, page.body_end],
+        "holes": page.holes,
         "notes": notes,
         "highlights": [
             {**{k: h[k] for k in ("id", "kind", "color", "comment", "text")}, **place}

@@ -491,6 +491,9 @@ def how_alike(origin: Row, new: Row, claimed: Row) -> int:
     return int(len(surname) > 2 and surname in b and (bool(origin["note"]) or here))
 
 
+PASSAGE = ("document_id", "page_num", "printed_page", "start_page", "start_pos", "end_page", "end_pos", "quote_passage", "context_before", "context_after")
+
+
 def reapply(conn: sqlite3.Connection, work_id: int, document_id: int, pages: Sequence[Page]) -> None:
     """Called when the citations of a work have just been extracted again: gives precedence to the user's."""
     kept = [dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ? AND review != ''", (work_id,))]
@@ -498,11 +501,15 @@ def reapply(conn: sqlite3.Connection, work_id: int, document_id: int, pages: Seq
     if not handled:
         return
     place = _Finder(conn, pages, document_id)
+    resized = {r["id"] for e in edits_of(conn, work_id) if e["action"] == "resize" for r in e["after"]}
+    lost: Dict[int, Row] = {}  # the user's whose passage is not in the text any more, though the reference may be
     claims: Dict[str, Tuple[Row, Row]] = {}  # by origin, so that each claims a single citation
     for n, row in enumerate(handled):
         now = place.settle(row, document_id)
         if n < len(kept) and now != row:
             _write(conn, now)
+        if n < len(kept) and row["start_page"] and not now["start_page"] and row["id"] not in resized:
+            lost[row["id"]] = now
         moved = now["page_num"] - row["page_num"] if now["start_page"] else 0
         for origin in json.loads(row["origins_json"]):
             claims.setdefault(json.dumps(origin, sort_keys=True), ({**origin, "page": origin["page"] + moved}, now))
@@ -519,5 +526,8 @@ def reapply(conn: sqlite3.Connection, work_id: int, document_id: int, pages: Seq
     )
     for _, _, _, event_id, key in pairs:  # the surest first
         if event_id in fresh and key in claims:
+            for row in [r for r in lost.values() if key in {json.dumps(o, sort_keys=True) for o in json.loads(r["origins_json"])}]:
+                here = conn.execute(f"SELECT {', '.join(PASSAGE)} FROM citation_events WHERE id = ?", (event_id,)).fetchone()
+                _write(conn, {**lost.pop(row["id"]), **dict(here)})
             conn.execute("DELETE FROM citation_events WHERE id = ?", (event_id,))
             del fresh[event_id], claims[key]

@@ -2,7 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Cotejo is a local-only workbench for reading and citation analysis, made for research in history. A FastAPI + SQLite backend serves a built React SPA. The interface, error messages and stored text are in Portuguese; code and comments are in English.
+Cotejo is a local-only workbench for reading and citation analysis, made for research in history. A FastAPI + SQLite backend serves a built React SPA. The interface and the messages are in Portuguese or English, as the user chooses in the settings; what is stored is in Portuguese, and code and comments are in English (see Languages).
+
+The header warns when the Python files are newer than the running server (`outdated`, in `/api/bootstrap`), as `dist` is read at each visit and Python is not.
 
 Python is managed with `uv`, the frontend with `bun`.
 
@@ -13,7 +15,8 @@ Python is managed with `uv`, the frontend with `bun`.
 cd backend; uv run python -m unittest                # all tests; they use a temporary folder and a fake Ollama
 cd backend; uv run python -m unittest tests.test_api
 cd backend; uv run python -m app.measure              # reads again the works the user checked and compares; exit 1 if one got worse
-cd frontend; bun install; bun run build              # tsc -b && vite build; there is no lint or test script
+cd frontend; bun install; bun run build              # tsc -b && vite build; there is no linter
+cd frontend; bun run lang                             # every text of the interface has its English, and none was left out of `tr`
 ```
 
 - The backend serves `frontend/dist`, so frontend changes appear only after `bun run build`. `start.ps1` builds only when `dist` is missing, and does not reload Python changes. For HMR, run `bun run dev` (port 5173, proxies `/api` to :8000).
@@ -27,6 +30,16 @@ cd frontend; bun install; bun run build              # tsc -b && vite build; the
 - Zotero answers at port 23119. A copy of the program started to try things needs `COTEJO_ZOTERO_URL` pointing elsewhere, or it could write in the real library.
 - The works, the dissertation and the notes stay on the user's computer. The only outside request is the OpenAlex import, when the user asks for it.
 
+## Languages
+
+- Portuguese is the language of the source, and the key of each translation: the same text in two places has one translation. A new text needs its English in the same change, and both checks below fail without it.
+- Frontend: `` tr`Abrir ${name}` ``, or `` trn`…` `` when what goes inside has elements and not only text, from `lang/index.ts`, with the English in `lang/en.ts`. After `##` comes the sense of a word that has two in English. The language is read once, when the page loads (`LANG`, `LOCALE`), so constants outside components may use `tr`; `keepLanguage` changes it and loads the page again. `bun run lang` finds texts with no English and Portuguese left outside `tr`.
+- Backend: `english.py` has the catalogue, and `language.py` uses it on the way out. Raise `HTTPException` in Portuguese as always: `main.py` translates its `detail`. In an answer, the fields in `language.SPOKEN` are translated by `Answer`, also when they come from the database (the explanation of a citation, the error of a file); any other text goes through `language.say`. In the catalogue `{}` is a value as it is, and `{*}` one that is itself in the catalogue. `tests/test_language.py` reads the code and fails if something raised or said has no English.
+- Never store English, and never compare with a text that was already translated: what is stored is compared by the rules, the undo and the tablet.
+- What belongs to the user or to the sources is not translated: titles, codes, collections, names of archives and newspapers, and references, which are always in ABNT. `measure.py` speaks only Portuguese.
+- The choice is `language` in `app_settings`. `language.begin` makes the first one: Portuguese when there are works already, and what the browser asks for when there are none. The prompts of the AI, the starters of the vocabulary and the CSV (`csv.ts`) follow it, and the search takes its fields in both (`autor:`, `author:`).
+- The words of the addresses (`#/leitor`, `?obra=`) are Portuguese in both.
+
 ## Backend (`backend/app`)
 
 - `routes/*` are thin; logic lives in `services/*`, which take a `sqlite3.Connection` and use raw SQL. `db_session()` commits on exit and rolls back on exception.
@@ -34,6 +47,7 @@ cd frontend; bun install; bun run build              # tsc -b && vite build; the
 - `citation_events` is the central table: one row per citation that counts, with quote, note text, `page_num` (position in the file), `printed_page` (the number to cite), `stance` and `engagement_depth`. Maps, ledgers and currents are computed from it, on demand. Enum values are documented as comments in `SCHEMA_SQL`.
 - Re-extracting a work replaces its citation events, except those the user reviewed (`review != ''`), so event ids are not stable. Hypothesis evidence therefore stores a copy of the passage, and links to it use the work and page. Evidence that came from highlights has `event_id` null and the Zotero key in `highlight`.
 - The FTS tables cut words as if they were English (`aprendizes` becomes `aprend`): build queries with `search.fts_query`, which allows for it.
+- The search of the library is `services/finder.py`; its docstring has what may be written and how works are ranked. It says why each work is there (`found`), and `GET /api/works/{id}/found` has its passages, each of a kind (highlight, comment, text or note). A work that has what was asked in its title or authors always comes before one that only speaks of it (`_by_name`), and `parse` asks the library, by `reach`, which words belong to `autor:`, `titulo:` or `codigo:`. The words of the pages are in an index of its own, in memory, by `documents.readings`; `works_fts` serves it only for a text without pages, and `search.py` has the looser search of the questions and the one inside a book.
 - `works_fts` and `passages_fts` have no triggers: code that changes `works` or `citation_events` must call `rebuild_fts(conn)` or update the FTS rows.
 - The files of a work are rows of `documents`; the main one (`is_main`) is the PDF or EPUB its citations come from. Read a file through `documents.resolve_document`. Delete one only through `db.resolve_upload`, which accepts nothing outside `data/pdfs`: the other files belong to the user's Zotero.
 - A year of 0 means unknown.
@@ -62,6 +76,7 @@ cd frontend; bun install; bun run build              # tsc -b && vite build; the
 
 - `engine.py` has the overview. `engine.read` finds everything that may be a citation, in every system at once; `engine.choose` decides which systems the book really uses; `store.save` writes. No AI, and no rule depends on the language of the book.
 - A new kind of note only has to produce `SourceNote`s in `notes.py`; a new in-text system, `Mention`s, like `author_date.py` and `numeric.py`.
+- A note called by an asterisk (`notes._starred`) is a hole in the text and nothing else: it has no number to be counted, and its citations are not read.
 - `unlinked.py` reads the notes of an EPUB that come at the end by chapter, with no number and no link, under a title such as “References”. Nothing calls them: their passage is a guess from what they say and from their order (`SourceNote.placed`), `sure` with medium confidence and `likely` with low, which goes to the checking queue. The note has no marker, and the citation is known by the place of its note (`origins_json`), so that a better guess does not lose what the user corrected.
 - The profile of a document is `documents.profile_json`; what the user switched on or off, `profile_set_json` (`{"footnote": false}`), wins over it.
 - `cited_sources` has each work or primary source once. `citation_events.cited_kind` is `work` or the kind of primary source; the maps of authors only take `work`. `via_source_id` is the work an *apud* was read in.
@@ -75,6 +90,8 @@ cd frontend; bun install; bun run build              # tsc -b && vite build; the
 
 - A place in a document is a pair: page number and offset in that page's text. Passages, markers and notes are intervals between two places; `start_page = 0` means the passage was not found. In an EPUB, a "page" is one file of the spine and `printed_page` may be a chapter and a paragraph (`“Cap. 2”, § 14`): show it with `pageLabel()` or `pages.page_ref()`.
 - `services/pages.py` defines `Page` and `flow()`, the running text of several pages that remembers where each character came from. `services/pdf.py` and `services/epub.py` produce the pages.
+- `pages.number_pages` finds the running heads and feet, which stay in `Page.text` and out of `body_start`/`body_end`: taking text out of a page would move every place already stored in it. A line far from the edge needs to come back in much of the book to count, or the days of a diary and `Ibid.` would go. After changing the rule, compare all the works before and after, and have the ones it changes read again with a migration (`_m13_…`).
+- What is painted or copied in the Reader goes around heads and notes by `piecesOf` (`reader/text.ts`), which has the rules of `flow` and of `piecesOf` in the tablet: a change to one goes to the three.
 - PyMuPDF is not thread-safe: use it only inside `pdf.py`, which holds a lock and opens files only while it needs them.
 - Every correction goes through `services/corrections.py`, which records the whole rows before and after it in `citation_edits`. Except for `identify.relink`, never change `citation_events` on the user's behalf anywhere else, or undo and re-reading break.
 - `corrections.update_all` says which work many citations are of, in every work at once. Its edits share a `batch`, and undoing one undoes them all, or none if one was corrected later.
@@ -161,8 +178,9 @@ cd frontend; bun install; bun run build              # tsc -b && vite build; the
 - `maps/` holds the maps of works, one file each, and `shared.tsx` what they have in common: `useMap` (what is chosen, in `?s=` of the address), `useScope` and `Filters` (`CitationFilters` and `useCitationLimit` alone where the other filters make no sense, `CodeFilter` and `useCodeLimit` where only codes do; `citationParams` and `codeParams` put them in a link), `WithPanel`, `Passages` and `SideBySide`. `Heat.tsx` is what the tables of codes share, with `Marks`, the panel of highlights that takes the place of `Passages` there. `Network.tsx` colours at most six groups, with colours checked in every pair, as any two may be side by side; the rest are grey. Those of authors are in `components/`. `views/Maps.tsx` lists all.
 - `thesis/` holds the parts of the dissertation, one file each, and `views/Thesis.tsx` lists them. `Whole.tsx` and `Support.tsx` are about all the chapters, inside `OfDissertation` (`Folder.tsx`), which asks for the folder and reads again when the window gets the focus. They use the panels, filters and `useMap` of `maps/shared.tsx`, which keeps the state in the address of whatever area it is in.
 - `components/AreaNav.tsx` is the menu of the maps and of the dissertation: the groups, and under them the screens of the one that is open. It remembers the last screen of each group (`sessionStorage`); what goes along in the address is `params`, which in the maps is `kept`. The current and the years, which the maps of one work and of authors do not have, wait in `sessionStorage` until the user goes back by the menu.
+- `views/Found.tsx` shows, in the library, where a search was found, and has the examples of `Como buscar`. What is searched is in the address (`q`, `onde`, `tambem`), which `Library` keeps as the user goes from one work to another. `seen` keeps the passages that were open and the scroll while the user is in the Reader, where `reader/Trail.tsx` goes from one passage to the next (F3) with what `Found` left in `sessionStorage`.
 - `components/HelpDialog.tsx` is the window of shortcuts, opened with `?` or by the button of the header, also in the window of codes. Its list is written by hand: a shortcut that is added or changed must be written there too.
-- `csv.ts` writes the CSV of every screen, for Excel in Portuguese and R (`;`, decimal comma, BOM), and `ExportCsv`, in `maps/shared.tsx`, is the button. Its cells have whole titles, never `cut`, a year of 0 is empty, and names in one cell are joined by `listed`. Rows the screen leaves out must be asked for with `whole`.
+- `csv.ts` writes the CSV of every screen, for Excel and R in the language chosen (`;` and decimal comma in Portuguese, `,` and point in English, BOM in both), and `ExportCsv`, in `maps/shared.tsx`, is the button. Its cells have whole titles, never `cut`, a year of 0 is empty, and names in one cell are joined by `listed`. Rows the screen leaves out must be asked for with `whole`.
 - `api.ts` lists every endpoint. `types.ts` also holds the labels and colours of stances and depths. `ui.tsx` has the shared pieces: `useData` (load, ignoring stale answers), `useAction` (busy and error of a button), `Dialog` (mark with `data-first` the field that gets the cursor), `Tabs`.
 - The focus of the library (`focus.ts`) is a collection chosen in the header, kept in the browser (`cotejo.foco`). It is only the value the screens begin with: the server knows nothing of it, and gets a `collection` like any other. A screen with a filter takes it from `useCollection()` (or `useScope()`), where the `colecao` of the address wins and `colecao=todas` (`WHOLE`) is the whole library in spite of the focus; one without a filter uses `focus` of `useShared()` and says so with `<FocusNote>`. A new screen that shows works must do one or the other. Leave it out where the user chooses the collections (the bridge), where one work is open (the Reader) and where the task is about the whole library (cited works, tablet, MAXQDA, the review of a chapter, the whole dissertation). It is not `maps/Focus.tsx`, which is about one cited work.
 - `useShared()` gives totals, authors, reading sets and whether AI is on; call `refresh()` after changing any of them. It also gives the reading queue: call `watchReading()` after anything that may put files in it, `watchOutbox()` after changing a highlight, and `watchCodes()` after changing a code or what has it.

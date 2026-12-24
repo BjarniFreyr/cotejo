@@ -123,6 +123,27 @@ export function onPage(range: Range | null, page: PageContent): [number, number]
   return a < b ? [a, b] : null;
 }
 
+/**
+ * What a range takes of a page: it goes around the notes, unless it begins or ends in them, and one that goes on to the next page
+ * leaves out the running heads. The rules are those of `flow`, in `pages.py`.
+ */
+export function piecesOf(range: Range | null, page: PageContent): [number, number][] {
+  if (!range || !onPage(range, page)) return [];
+  const [start, end] = range;
+  let [low, high] = page.body ?? [0, page.text.length];
+  if (page.page_num === start[0]) low = start[1];
+  if (page.page_num === end[0] && (end[1] < high || start[0] === end[0])) high = end[1];
+  const ends = [start, [end[0], end[1] - 1]].filter(([p]) => p === page.page_num).map(([, offset]) => offset);
+  const pieces: [number, number][] = [];
+  for (const [a, b] of page.holes ?? []) {
+    if (a >= high || b <= low || ends.some((at) => a <= at && at < b)) continue;
+    if (a > low) pieces.push([low, a]);
+    low = b;
+  }
+  if (low < high) pieces.push([low, high]);
+  return pieces.filter((p) => page.text.slice(...p).trim());
+}
+
 /** The boxes that cover a stretch of the text of a PDF page, one per line. */
 export function boxesOf(page: PageContent, [start, end]: [number, number]) {
   const lines: [number, number, number, number][] = [];
@@ -187,14 +208,14 @@ export function whatIsAt(page: PageContent, offset: number, citations: Citation[
   if (called) return { note: called, to: beginningOf(called) };
   const written = page.notes.find((n) => n.parts.some(inside));
   if (written) return { note: written, to: markerOf(written)?.[0] ?? null };
-  const here = citations.filter((c) => inside(passageOf(c)));
+  const here = citations.filter((c) => piecesOf(passageOf(c), page).some(([a, b]) => a <= offset && offset < b));
   return here.length ? { citations: here } : null;
 }
 
 /** A stretch of the document as running text: words split at the end of a line are made whole again. */
 export function plainText(contents: PageContent[], range: Range) {
   return contents
-    .map((p) => { const part = onPage(range, p); return part ? p.text.slice(...part) : ''; })
+    .flatMap((p) => piecesOf(range, p).map((part) => p.text.slice(...part)))
     .join('\n')
-    .replace(/\u00ad\n/g, '').replace(/\u2010\n/g, '-').replace(/\s+/g, ' ').trim();
+    .replace(/\u00ad\n+/g, '').replace(/\u2010\n+/g, '-').replace(/\s+/g, ' ').trim();
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { tr } from '../lang';
 import { href } from '../route';
 import type { Note, PageContent } from '../types';
 import { Loading, useData } from '../ui';
@@ -46,21 +47,21 @@ export function Second({ opened, version, look, showHighlights, onClose }: { ope
   };
   const outline = doc?.outline.filter((o) => o.level <= 2) ?? [];
   return (
-    <section aria-label="Segunda vista" className="flex flex-col min-h-0 min-w-0">
+    <section aria-label={tr`Segunda vista`} className="flex flex-col min-h-0 min-w-0">
       <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 border-b border-line text-xs">
-        {opened.work && <a className="link truncate max-w-48" href={href('leitor', opened.work.id, { d: opened.document, p: page })} title={`Abrir no Leitor, nesta página: ${opened.work.title}`}>{opened.work.title}</a>}
+        {opened.work && <a className="link truncate max-w-48" href={href('leitor', opened.work.id, { d: opened.document, p: page })} title={tr`Abrir no Leitor, nesta página: ${opened.work.title}`}>{opened.work.title}</a>}
         {outline.length > 0 && (
-          <select className="input flex-1 min-w-24 w-0" aria-label="Capítulo na segunda vista" value={outline.findLastIndex((o) => o.page_num <= page)} onChange={(e) => { const o = outline[Number(e.target.value)]; if (o) setTarget({ place: [o.page_num, o.offset] }); }}>
-            <option value={-1}>Início</option>
+          <select className="input flex-1 min-w-24 w-0" aria-label={tr`Capítulo na segunda vista`} value={outline.findLastIndex((o) => o.page_num <= page)} onChange={(e) => { const o = outline[Number(e.target.value)]; if (o) setTarget({ place: [o.page_num, o.offset] }); }}>
+            <option value={-1}>{tr`Início`}</option>
             {outline.map((o, i) => <option key={i} value={i}>{'\u2003'.repeat(o.level - 1)}{o.title}</option>)}
           </select>
         )}
         {doc?.format === 'pdf' && <PageBox pages={doc.pages} page={page} onGo={(p) => setTarget({ place: [p, null] })} />}
         <span className="inline-flex ml-auto">
-          <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} aria-label="Diminuir a segunda vista">−</button>
-          <button className="btn rounded-l-none border-l-0" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} aria-label="Aumentar a segunda vista">+</button>
+          <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} aria-label={tr`Diminuir a segunda vista`}>−</button>
+          <button className="btn rounded-l-none border-l-0" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} aria-label={tr`Aumentar a segunda vista`}>+</button>
         </span>
-        <button className="btn" onClick={onClose} aria-label="Fechar a divisão" title="Fechar a divisão">✕</button>
+        <button className="btn" onClick={onClose} aria-label={tr`Fechar a divisão`} title={tr`Fechar a divisão`}>✕</button>
       </div>
       {doc ? (
         <DocumentView key={doc.id} quiet doc={doc} version={version} look={look} citations={[]} isDoubtful={never} selected={null} note={note?.document_id === doc.id ? note : null} target={target} selection={null} passage={null} found={null}
@@ -71,12 +72,12 @@ export function Second({ opened, version, look, showHighlights, onClose }: { ope
 }
 
 const ICONS: Record<'none' | Direction, { label: string; line?: string }> = {
-  none: { label: 'Sem divisão' }, beside: { label: 'Dividir lado a lado', line: 'M8 2.5v11' }, below: { label: 'Dividir em cima e embaixo', line: 'M1.5 8h13' },
+  none: { label: tr`Sem divisão` }, beside: { label: tr`Dividir lado a lado`, line: 'M8 2.5v11' }, below: { label: tr`Dividir em cima e embaixo`, line: 'M1.5 8h13' },
 };
 
 /** The three ways of dividing the document. */
 export const DivisionButtons = ({ value, onChange }: { value: Direction | null; onChange: (to: Direction | null) => void }) => (
-  <span className="inline-flex" role="group" aria-label="Divisão do documento">
+  <span className="inline-flex" role="group" aria-label={tr`Divisão do documento`}>
     {(Object.keys(ICONS) as (keyof typeof ICONS)[]).map((k, i) => (
       <button key={k} className={`btn px-1.5 ${i ? 'border-l-0' : 'rounded-r-none'} ${i === 2 ? 'rounded-l-none' : i ? 'rounded-none' : ''}`} aria-pressed={(value ?? 'none') === k} aria-label={ICONS[k].label} title={ICONS[k].label} onClick={() => onChange(k === 'none' ? null : k)}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d={ICONS[k].line} /></svg>
