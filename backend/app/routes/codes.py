@@ -80,13 +80,13 @@ def rename_code(req: Rename) -> Dict[str, Any]:
 
 
 class Which(BaseModel):
-    key: str
+    keys: List[str] = Field(min_length=1, max_length=500)
 
 
 @router.post("/delete")
-def delete_code(req: Which) -> Dict[str, Any]:
-    """Takes the code off everything. The highlights stay."""
-    _change(lambda: codes.delete(req.key))
+def delete_codes(req: Which) -> Dict[str, Any]:
+    """Takes the codes off everything. The highlights stay."""
+    _change(lambda: codes.delete(req.keys))
     return _tree()
 
 
@@ -97,9 +97,9 @@ def undo_code(edit_id: int) -> Dict[str, Any]:
 
 
 class Question(BaseModel):
-    every: List[str] = Field(default=[], max_length=50)
-    some: List[str] = Field(default=[], max_length=50)
-    none: List[str] = Field(default=[], max_length=50)
+    every: List[str] = Field(default=[], max_length=500)
+    some: List[str] = Field(default=[], max_length=500)
+    none: List[str] = Field(default=[], max_length=500)
     branch: bool = True
     work_id: int = 0
     current: int = 0

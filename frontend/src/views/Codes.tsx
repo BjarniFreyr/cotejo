@@ -6,7 +6,7 @@ import { CodedItem } from '../codes/CodedItem';
 import { CodePicker } from '../codes/CodePicker';
 import { openCodesWindow } from '../codes/popout';
 import { Query, add, combine, isCrossed, toggle, wantedIn } from '../codes/query';
-import { Chip, CodeColors, Combine, above, find, isUnder, listOf, nameOf } from '../codes/shared';
+import { Chip, CodeColors, Combine, Path, above, find, isUnder, listOf, nameOf } from '../codes/shared';
 import { Tree } from '../codes/Tree';
 import { HighlightsButton } from '../components/Evidence';
 import { tr } from '../lang';
@@ -21,6 +21,8 @@ const UNDO: Record<NonNullable<CodeTree['undoable']>['action'], string> = { crea
 const GROUPS: Record<keyof Query, string> = { e: tr`com todos`, ou: tr`com algum`, nao: tr`sem` };
 const NAMES = Object.keys(GROUPS) as (keyof Query)[];
 const NOTHING: Query = { e: [], ou: [], nao: [] };
+
+type Act = (work: () => Promise<CodeTree>, then?: (t: CodeTree) => void) => Promise<void>;
 
 /**
  * The tree of codes, what can be done to each, and the passages that have them. In a window of its own (`windowed`) it also puts codes on
@@ -44,7 +46,7 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
   const code = chosen.length === 1 ? find(tree, chosen[0]) : undefined;
   const choose = (key: string, step = true) => ask({ ...NOTHING, e: [key] }, step, windowed && step ? { ver: 1 } : {});
   /** Makes a change; the code it was about, with the name it has now, stays chosen. */
-  const act = (work: () => Promise<CodeTree>, then?: (t: CodeTree) => void) => run(async () => {
+  const act: Act = (work, then) => run(async () => {
     const t = await work();
     watchCodes(t);
     watchOutbox();
@@ -71,7 +73,7 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
           {windowed && <button className="btn mb-3 md:hidden" onClick={() => see(false)}>{tr`← Todos os códigos`}</button>}
           <ErrorNote>{error}</ErrorNote>
           {code && <Details key={code.key} code={code} tree={tree} busy={busy} act={act} onRenamed={(t) => choose(t.key, false)} onDeleted={() => ask(NOTHING)} onCreateIn={() => setCreating(`${code.path}/`)} />}
-          {tree.codes.length ? <Found tree={tree} query={query} onQuery={ask} /> : (
+          {tree.codes.length ? <Found tree={tree} query={query} onQuery={ask} busy={busy} act={act} /> : (
             <Empty title={tr`Nenhum código ainda`}>{tr`Crie um aqui, ou selecione um trecho no Leitor e aperte E. Os códigos são etiquetas do Zotero, as mesmas do plugin QDA Codes.`}</Empty>
           )}
         </div>
@@ -105,7 +107,7 @@ function NameForm({ start, button, busy, error, onSave, onChange, children }: { 
 const tidy = (name: string) => name.replace(/^\s*cod:/i, '').split('/').map((p) => p.trim().replace(/\s+/g, ' ')).filter(Boolean).join('/');
 
 function Details({ code, tree, busy, act, onRenamed, onDeleted, onCreateIn }: {
-  code: Code; tree: CodeTree; busy: boolean; act: (work: () => Promise<CodeTree>, then?: (t: CodeTree) => void) => Promise<void>;
+  code: Code; tree: CodeTree; busy: boolean; act: Act;
   onRenamed: (t: CodeTree) => void; onDeleted: () => void; onCreateIn: () => void;
 }) {
   const [memo, setMemo] = useState(code.memo);
@@ -117,7 +119,7 @@ function Details({ code, tree, busy, act, onRenamed, onDeleted, onCreateIn }: {
   const [picking, setPicking] = useState<'move' | 'join' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [to, setTo] = useState('');
-  const action = useAction();
+  const { inDialog, ...action } = useDialogAction(act);
   const under = tree.codes.filter((c) => c.key !== code.key && isUnder(c.key, code.key));
   const inside = under.length;
   const alike = under.every((c) => c.color === code.color);
@@ -125,8 +127,6 @@ function Details({ code, tree, busy, act, onRenamed, onDeleted, onCreateIn }: {
   const wanted = tidy(to);
   const other = wanted.toLowerCase() !== code.key ? find(tree, wanted.toLowerCase()) : undefined;
   const open = (name: string) => { setTo(name); setRenaming(name); };
-  // The dialogs show their own errors, as they cover the page.
-  const inDialog = (work: () => Promise<CodeTree>, then: (t: CodeTree) => void) => action.run(async () => { const t = await work(); await act(() => Promise.resolve(t), then); });
   return (
     <section className="card p-4 mb-5 space-y-3">
       <div>
@@ -172,23 +172,50 @@ function Details({ code, tree, busy, act, onRenamed, onDeleted, onCreateIn }: {
           </NameForm>
         </Dialog>
       )}
-      {deleting && (
-        <Dialog title={tr`Excluir “${nameOf(code.path)}”?`} onClose={() => setDeleting(false)}>
-          <p>{tr`O código sai de ${times(code.total + code.elsewhere, tr`destaque`, tr`destaques`)} do seu Zotero${inside > 0 && tr`, com ${inside === 1 ? tr`o que está` : tr`os ${inside} que estão`} dentro dele`}. Os destaques ficam.`}</p>
-          <ErrorNote>{action.error}</ErrorNote>
-          <button className="btn btn-danger mt-4" disabled={action.busy} onClick={() => inDialog(() => api.deleteCode(code.key), () => { setDeleting(false); onDeleted(); })}>{action.busy ? tr`Aguarde…` : tr`Excluir`}</button>
-        </Dialog>
-      )}
+      {deleting && <Deleting tree={tree} keys={[code.key]} act={act} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </section>
+  );
+}
+
+/** The dialogs show their own errors, as they cover the page. */
+function useDialogAction(act: Act) {
+  const { busy, error, run } = useAction();
+  return { busy, error, inDialog: (work: () => Promise<CodeTree>, then: (t: CodeTree) => void) => run(async () => { const t = await work(); await act(() => Promise.resolve(t), then); }) };
+}
+
+/** Asks before deleting codes, and says what goes with each: those inside it go too, also when they were not chosen. */
+function Deleting({ tree, keys, act, onClose, onDeleted }: { tree: CodeTree; keys: string[]; act: Act; onClose: () => void; onDeleted: () => void }) {
+  const { busy, error, inDialog } = useDialogAction(act);
+  const tops = tree.codes.filter((c) => keys.includes(c.key) && !above(c.key).some((k) => keys.includes(k)));
+  const all = tree.codes.filter((c) => tops.some((t) => isUnder(c.key, t.key))).length;
+  const reach = (c: Code) => times(c.total + c.elsewhere, tr`destaque`, tr`destaques`);
+  const within = (c: Code) => {
+    const inside = tree.codes.filter((o) => o.key !== c.key && isUnder(o.key, c.key)).length;
+    return inside > 0 && tr`, com ${inside === 1 ? tr`o que está` : tr`os ${inside} que estão`} dentro dele`;
+  };
+  return (
+    <Dialog title={tops.length === 1 ? tr`Excluir “${nameOf(tops[0].path)}”?` : tr`Excluir ${all} códigos?`} onClose={onClose}>
+      {tops.length === 1 ? <p>{tr`O código sai de ${reach(tops[0])} do seu Zotero${within(tops[0])}. Os destaques ficam.`}</p> : (
+        <>
+          <p>{tr`Eles saem de todos os destaques do seu Zotero. Os destaques ficam, e a exclusão se desfaz de uma vez.`}</p>
+          <ul className="mt-3 max-h-64 overflow-y-auto space-y-1">
+            {tops.map((c) => <li key={c.key}><Path path={c.path} /> <span className="text-xs text-muted">{reach(c)}{within(c)}</span></li>)}
+          </ul>
+        </>
+      )}
+      <ErrorNote>{error}</ErrorNote>
+      <button className="btn btn-danger mt-4" disabled={busy} onClick={() => inDialog(() => api.deleteCodes(tops.map((c) => c.key)), () => { onClose(); onDeleted(); })}>{busy ? tr`Aguarde…` : tr`Excluir`}</button>
+    </Dialog>
   );
 }
 
 // --------------------------------------------------------------------------- the passages
 
-function Found({ tree, query, onQuery }: { tree: CodeTree; query: Query; onQuery: (q: Query) => void }) {
+function Found({ tree, query, onQuery, busy, act }: { tree: CodeTree; query: Query; onQuery: (q: Query) => void; busy: boolean; act: Act }) {
   const { params, change } = useMap();
   const scope = useScope();
   const [adding, setAdding] = useState<keyof Query | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const chosen = wantedIn(query);
   const crossed = isCrossed(query);
   const branch = params.get('dentro') !== 'nao';
@@ -199,7 +226,7 @@ function Found({ tree, query, onQuery }: { tree: CodeTree; query: Query; onQuery
     () => (any ? api.codedPassages({ every: query.e, some: query.ou, none: query.nao, branch, work_id: work || undefined, ...scope }) : Promise.resolve(null)),
     [JSON.stringify(query), branch, work, scopeKey(scope), tree],
   );
-  if (!any) return <Empty title={tr`Escolha um código`}>{tr`À esquerda está a árvore. Clique em um código para ver os trechos que o têm, ou marque vários para somar ou cruzar.`}</Empty>;
+  if (!any) return <Empty title={tr`Escolha um código`}>{tr`À esquerda está a árvore. Clique em um código para ver os trechos que o têm, ou marque vários para somar, cruzar ou excluir.`}</Empty>;
   const name = [query.e.join(tr` e `), query.ou.join(tr` ou `), query.nao.length ? tr`sem ${query.nao.join(', ')}` : ''].filter(Boolean).join(' · ');
   const tally = data && data.total > 0 && <Tally data={data} name={name} />;
   const wanted = (
@@ -224,6 +251,7 @@ function Found({ tree, query, onQuery }: { tree: CodeTree; query: Query; onQuery
             <h1 className="title flex-1">{tr`${chosen.length} códigos ${crossed ? tr`cruzados` : crossed === null ? tr`combinados` : tr`somados`}`}</h1>
             <Combine every={crossed} onChange={(every) => onQuery(combine(query, every))} />
             <button className="btn" onClick={() => onQuery(NOTHING)}>{tr`Limpar seleção`}</button>
+            <button className="btn btn-danger" disabled={busy} onClick={() => setDeleting(true)}>{tr`Excluir os ${chosen.length}…`}</button>
           </div>
           {wanted}
           {tally}
@@ -245,6 +273,7 @@ function Found({ tree, query, onQuery }: { tree: CodeTree; query: Query; onQuery
           {data.groups.map((g) => <Group key={g.work.id} group={g} tree={tree} />)}
         </div>
       )}
+      {deleting && <Deleting tree={tree} keys={chosen} act={act} onClose={() => setDeleting(false)} onDeleted={() => onQuery(NOTHING)} />}
       {adding && <CodePicker title={adding === 'e' ? tr`Que têm também…` : adding === 'ou' ? tr`Ou têm…` : tr`E não têm…`} create={false} without={(c) => chosen.includes(c.key) || query.nao.includes(c.key)} onClose={() => setAdding(null)} onPick={(path) => { setAdding(null); onQuery(add(query, adding, path.toLowerCase())); }} />}
     </>
   );

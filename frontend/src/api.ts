@@ -185,7 +185,7 @@ export const api = {
   /** With `children`, the colour goes also to the codes under it. */
   describeCode: (key: string, body: { color?: string; memo?: string; children?: boolean; pinned?: boolean }) => call<CodeTree>('/api/codes', 'PATCH', { key, ...body }),
   renameCode: (key: string, to: string) => call<CodeTree>('/api/codes/rename', 'POST', { key, to }),
-  deleteCode: (key: string) => call<CodeTree>('/api/codes/delete', 'POST', { key }),
+  deleteCodes: (keys: string[]) => call<CodeTree>('/api/codes/delete', 'POST', { keys }),
   undoCode: (edit: number) => call<CodeTree>(`/api/codes/undo/${edit}`, 'POST'),
   marks: (ids: number[]) => call<CodedPassages>('/api/codes/marks', 'POST', { ids }),
   codedPassages: (question: CodeQuestion) => call<CodedPassages>('/api/codes/passages', 'POST', question),

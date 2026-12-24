@@ -258,14 +258,15 @@ def rename(key: str, to: str) -> str:
     return _with_zotero(change)
 
 
-def delete(key: str) -> None:
-    """Takes a code, and those under it, off everything that has them."""
+def delete(keys: Sequence[str]) -> None:
+    """Takes codes, and those under them, off everything that has them. One change to undo, however many they are."""
+    tops = [k for k in dict.fromkeys(keys) if not any(k != other and under(k, other) for other in keys)]
 
     def change(conn: sqlite3.Connection, library: Library) -> None:
         things = _everywhere(conn, library)
         before, book, now = load(conn), load(conn), used(conn)
-        old = path_of(_tag_of(book, key, now))
-        gone = {t for t in {*book.codes, *now, *book.all(now)} if under(key_of(t), key)}
+        old = ", ".join(path_of(_tag_of(book, key, now)) for key in tops)
+        gone = {t for t in {*book.codes, *now, *book.all(now)} if any(under(key_of(t), key) for key in tops)}
         done = _retag(conn, things, lambda _, tags: tags - gone)
         book.delete(gone, used(conn))
         _save(conn, book)

@@ -185,7 +185,7 @@ class TestClosing(CheckingCase):
         codes.undo(edit)
         self.settle()
         self.assertEqual(self.closed(), "")
-        codes.delete("som/trabalho")
+        codes.delete(["som/trabalho"])
         self.settle()
         self.assertEqual((self.closed(), self.closing()["uncoded"]), ("1 destaque mudou", [h["id"]]), "but without any code there is something to do")
 

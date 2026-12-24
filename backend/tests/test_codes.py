@@ -213,7 +213,7 @@ class TestCodes(CodeCase):
         self.assertGreater(self.in_note()["meta"]["formação"]["updatedAt"], (time.time() - 0.6) * 1000, "dated when it goes, and not when it was undone")
 
     def test_a_code_the_plugin_brings_back_keeps_its_memo(self):
-        self.call("POST", "/api/codes/delete", {"key": "livre"})
+        self.call("POST", "/api/codes/delete", {"keys": ["livre"]})
         section = {"codes": ["cod: livre"], "meta": {"livre": {"memo": "de volta", "updatedAt": int(time.time() * 1000) + 5000}}}
         self.z.write("UPDATE itemNotes SET note = ? WHERE itemID = (SELECT itemID FROM items WHERE key = 'CODEBOOK')", self.note(section))
         self.z.highlight(self.book_pdf, "NOTE0032", "De novo", tags=["cod: livre"])
@@ -231,13 +231,28 @@ class TestCodes(CodeCase):
 
     def test_deleting_keeps_the_highlights_and_what_changed_there_meanwhile(self):
         self.api.change("NOTE0001", tags=["cod: formação", "do tablet"])  # not synchronised here yet
-        r = self.call("POST", "/api/codes/delete", {"key": "formação"})
+        r = self.call("POST", "/api/codes/delete", {"keys": ["formação"]})
         self.assertEqual([c["path"] for c in r["codes"]], ["livre"])
         self.open()
         self.settle()
         self.assertEqual((self.tags("NOTE0001"), self.tags("NOTE0030"), self.tags("NOTE0031"), self.tags("OTHR0001")), (["do tablet"], [], [], ["outra"]))
         self.assertTrue(self.in_note()["meta"]["formação"]["removed"] and self.in_note()["meta"]["formação/jovens"]["removed"])
         self.assertEqual(self.in_note()["codes"], ["cod: livre"])
+
+    def test_deleting_many_is_one_change(self):
+        self.call("POST", "/api/codes", {"name": "fica"})
+        before = self.tree()
+        tags = {k: self.tags(k) for k in ("NOTE0001", "NOTE0030", "NOTE0031", "OTHR0001")}
+        self.call("POST", "/api/codes/delete", {"keys": ["livre", "não há"]}, status=400)
+        self.assertEqual(self.tree(), before, "one that is not there stops them all")
+        r = self.call("POST", "/api/codes/delete", {"keys": ["formação/jovens", "livre", "formação"]})
+        self.assertEqual([c["path"] for c in r["codes"]], ["fica"])
+        self.assertEqual((r["undoable"]["action"], r["undoable"]["label"]), ("delete", "livre, formação"), "the one inside another goes with it")
+        r = self.call("POST", f"/api/codes/undo/{r['undoable']['id']}")
+        self.assertEqual({c["key"]: c for c in r["codes"]}, before)
+        self.open()
+        self.settle()
+        self.assertEqual({k: self.tags(k) for k in tags}, tags)
 
     def test_a_highlight_deleted_here_is_renamed_too_and_comes_back_with_the_new_name(self):
         gone = self.call("DELETE", f"/api/highlights/{self.ident('NOTE0001')}")
