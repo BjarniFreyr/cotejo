@@ -94,7 +94,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
           <a className="btn" href={zoteroLink(file, { page: file.format === 'pdf' ? h.page_num : 0, annotation: h.zotero_key })}>{tr`Abrir no Zotero`}</a>
           {!locked && <button className="btn btn-danger" disabled={busy} onClick={onDelete} title={tr`Vai para a lixeira do Zotero (tecla X)`}>{tr`Excluir`}</button>}
         </div>
-        {!locked && onText(h) && <p className="text-xs text-muted">{file.format === 'pdf' ? tr`Para mudar o trecho, arraste as pontas dele na página ou marque outro.` : tr`Para mudar o trecho, marque outro no texto.`}</p>}
+        {!locked && onText(h) && <p className="text-xs text-muted">{tr`Para mudar o trecho, arraste as pontas dele na página ou marque outro.`}</p>}
       </div>
     </div>
   );

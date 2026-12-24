@@ -1003,7 +1003,6 @@ export const EN: Record<string, string> = {
   'Vai para a lixeira do Zotero (tecla X)': 'Goes to Zotero\'s bin (X key)',
   'Excluir': 'Delete',
   'Para mudar o trecho, arraste as pontas dele na página ou marque outro.': 'To change the passage, drag its ends on the page or mark another.',
-  'Para mudar o trecho, marque outro no texto.': 'To change the passage, mark another in the text.',
 
   // reader/Marks.tsx
   'Filtrar pelo texto': 'Filter by the text',

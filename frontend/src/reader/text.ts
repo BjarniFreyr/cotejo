@@ -171,6 +171,19 @@ export function wordAt(page: PageContent, x: number, y: number, reach: number) {
   return best;
 }
 
+/** The word at an offset of the text of a page or, in a space, the one before it. The number of a note is not part of the word it is written against. */
+export function wordIn(page: PageContent, offset: number): [number, number] | null {
+  const markers = page.notes.flatMap((n) => { const m = markerOf(n); return m && m[0][0] === page.page_num ? [[m[0][1], m[1][1]]] : []; });
+  const out = (at: number) => /\s/.test(page.text[at]) || markers.some(([a, b]) => a <= at && at < b);
+  let start = Math.min(offset, page.text.length - 1);
+  while (start >= 0 && out(start)) start--;
+  if (start < 0) return null;
+  let end = start + 1;
+  while (start > 0 && !out(start - 1)) start--;
+  while (end < page.text.length && !out(end)) end++;
+  return [start, end];
+}
+
 /** What makes two citations be of the same work. */
 export const citedKey = (c: Citation) => (c.cited_work_id ? `#${c.cited_work_id}` : `${c.cited_author_name}|${c.cited_title}|${c.cited_year}`.toLowerCase());
 
