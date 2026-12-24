@@ -1,19 +1,7 @@
-# Never commit secrets, personal deployment configs, databases, PDFs, or tunnel credentials
-.env
-.env.*
-!.env.public.example
-tunnel-config.yml
-bin/
 data/
-backend/data/
 backend/.venv/
 frontend/node_modules/
 frontend/dist/
-cloudflare-worker/wrangler.jsonc
-cloudflare-worker/public/
-cloudflare-worker/.dev.vars
-cloudflare-worker/.wrangler/
-cloudflare-worker/node_modules/
 __pycache__/
 *.pyc
 *.db
@@ -21,3 +9,4 @@ __pycache__/
 *.db-wal
 *.log
 *.tsbuildinfo
+.env

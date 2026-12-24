@@ -1,46 +1,46 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
-import { DEPTH_COLORS, SharedPerson, UniverseNode } from '../types';
+import { DEPTHS, SharedPerson, SharedUniverse, UniverseNode } from '../types';
+import { saveSvg } from '../ui';
 
 interface Props {
-  thinkerA: { id: number; name: string };
-  thinkerB: { id: number; name: string };
-  textsA: number;
-  textsB: number;
-  crossCitations: {
-    a_cites_b_events: number;
-    a_cites_b_texts: number;
-    b_cites_a_events: number;
-    b_cites_a_texts: number;
-    a_self_excluded: number;
-    b_self_excluded: number;
-  };
-  onlyA: UniverseNode[];
-  onlyB: UniverseNode[];
-  sharedPersons: SharedPerson[];
-  onSelectShared: (person: SharedPerson) => void;
-  onSelectOnly: (side: 'a' | 'b', node: UniverseNode) => void;
+  data: SharedUniverse;
+  onSelect: (side: 'a' | 'b', person: { thinker_id: number | null; name: string }) => void;
 }
 
-export const SharedUniverseChart: React.FC<Props> = ({
-  thinkerA,
-  thinkerB,
-  textsA,
-  textsB,
-  crossCitations,
-  onlyA,
-  onlyB,
-  sharedPersons,
-  onSelectShared,
-  onSelectOnly,
-}) => {
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const [hovered, setHovered] = useState<SharedPerson | null>(null);
+const W = 820;
+const H = 580;
+const PAD_X = 122;
+const CY = H / 2 - 14;
+/** Surname of a person; a newspaper or archive keeps its short name whole. */
+const shortName = (name: string) => (name.length <= 16 ? name : name.replace(/,? (Jr|Sr)\.?$/, '').split(' ').slice(-1)[0]);
+const color = (depth: string) => (DEPTHS[depth] ?? DEPTHS.undetermined).color;
 
-  const W = 820;
-  const H = 580;
-  const PAD_X = 122;
-  const CY = H / 2 - 14;
+function OnlyList({ name, nodes, onPick }: { name: string; nodes: UniverseNode[]; onPick: (n: UniverseNode) => void }) {
+  return (
+    <div className="p-3 max-h-[560px] overflow-y-auto">
+      <h3 className="font-semibold text-xs mb-2">Só {name} cita</h3>
+      {!nodes.length && <p className="text-muted text-xs">Ninguém.</p>}
+      {nodes.map((n) => (
+        <button key={n.key} onClick={() => onPick(n)} className="row w-full flex items-center gap-2 px-1.5 py-1 text-xs text-left">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color(n.deepest_engagement) }} />
+          <span className="truncate flex-1">{n.name}</span>
+          <span className="text-muted tabular-nums">{n.events}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Whom two authors both cite. Each circle is split: left half is A's use of that person, right half is B's. */
+export function SharedUniverseChart({ data, onSelect }: Props) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [hovered, setHovered] = useState<SharedPerson | null>(null);
+  const cross = data.cross_citations;
+  // Any more and circles push each other sideways, where position would lie about who cites more.
+  const sharedPersons = useMemo(() => data.shared_persons.slice(0, 24), [data]);
+  const a = data.thinker_a.name.split(' ').slice(-1)[0];
+  const b = data.thinker_b.name.split(' ').slice(-1)[0];
 
   const placed = useMemo(() => {
     if (!sharedPersons.length) return [];
@@ -59,8 +59,8 @@ export const SharedUniverseChart: React.FC<Props> = ({
 
     const sim = d3
       .forceSimulation(simNodes as any)
-      .force('x', d3.forceX((d: any) => d.targetX).strength(0.68))
-      .force('y', d3.forceY(CY).strength(0.1))
+      .force('x', d3.forceX((d: any) => d.targetX).strength(1))
+      .force('y', d3.forceY(CY).strength(0.02))
       .force('collide', d3.forceCollide((d: any) => d.r + 18).iterations(8))
       .stop();
 
@@ -72,7 +72,7 @@ export const SharedUniverseChart: React.FC<Props> = ({
       }
     }
 
-    // 2D collision-free label placement for shared bubbles (zero text-on-text collisions!)
+    // 2D collision-free label placement for shared bubbles
     type Box = { x1: number; y1: number; x2: number; y2: number };
     const occupied: Box[] = [
       // Top midline label
@@ -97,9 +97,9 @@ export const SharedUniverseChart: React.FC<Props> = ({
     };
 
     return (simNodes as any[]).map((p) => {
-      const surname = p.name.split(' ').slice(-1)[0];
+      const surname = shortName(p.name);
       const textW = Math.max(surname.length * 6.5, `${p.a_events} | ${p.b_events}`.length * 5.2) + 8;
-      // Only put text inside circle if bubble is large enough AND text strictly fits!
+      // Only put text inside circle if bubble is large enough and the text fits
       const fitsInside = p.r >= 26 && textW <= p.r * 1.85;
       if (fitsInside) {
         return { ...p, surname, fitsInside: true, lx: p.x, ly: p.y, anchor: 'middle' as const, showLeader: false };
@@ -149,249 +149,84 @@ export const SharedUniverseChart: React.FC<Props> = ({
     });
   }, [sharedPersons]);
 
-  const shortA = thinkerA.name.split(' ').slice(-1)[0];
-  const shortB = thinkerB.name.split(' ').slice(-1)[0];
-
-  const exportSVG = () => {
-    if (!svgRef.current) return;
-    const xml = new XMLSerializer().serializeToString(svgRef.current);
-    const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `stacks-shared-${shortA.toLowerCase()}-${shortB.toLowerCase()}.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const anchors = [
+    { x: 56, name: a, other: b, texts: data.summary_a.texts_held, cites: cross.a_cites_b_events },
+    { x: W - 56, name: b, other: a, texts: data.summary_b.texts_held, cites: cross.b_cites_a_events },
+  ];
 
   return (
-    <div className="bg-[#11141a] border border-[#232834] rounded-lg overflow-hidden">
-      {/* Header strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[#1f2430] bg-[#13161d]">
-        <div>
-          <h3 className="text-[16px] font-semibold text-[#eef1f7] font-serif-title">
-            Whom {shortA} and {shortB} both cite
-          </h3>
-          <p className="text-[11px] text-[#8b94a6] mt-0.5">
-            {sharedPersons.length} researchers in common · {shortA} cites {shortB} {crossCitations.a_cites_b_events}× in {crossCitations.a_cites_b_texts} texts · {shortB} cites {shortA} {crossCitations.b_cites_a_events}× in {crossCitations.b_cites_a_texts} texts
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-[10.5px] text-[#8b94a6]">
-          <span>left half = {shortA}'s engagement · right half = {shortB}'s</span>
-          <button onClick={exportSVG} className="px-2 py-0.5 rounded bg-[#1b202b] border border-[#2d3444] text-[#d0d6e2] hover:bg-[#252c3b]">
-            Save SVG
-          </button>
-        </div>
+    <div className="card overflow-hidden">
+      <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-line text-xs text-muted">
+        <span>
+          {data.jaccard.shared_persons_total} em comum{data.jaccard.shared_persons_total > sharedPersons.length && `, os ${sharedPersons.length} principais no desenho`} ({data.jaccard.persons_pct}% de todos os citados). Metade esquerda = {a}; direita = {b}. Mais claro = citação de maior peso.
+        </span>
+        <button className="btn ml-auto" onClick={() => saveSvg(svgRef.current!, `${a}-e-${b}`)}>Salvar SVG</button>
       </div>
-
-      {/* 3-Zone Morozov Asymmetric Layout: Only A | Split-Circle Scatter | Only B */}
-      <div className="grid grid-cols-1 lg:grid-cols-[200px_1fr_200px] divide-y lg:divide-y-0 lg:divide-x divide-[#1f2430]">
-        {/* Left: Only A cites */}
-        <div className="p-3 bg-[#101319] max-h-[500px] overflow-y-auto">
-          <div className="text-[11.5px] font-semibold text-[#dce2ed]">Only {shortA} cites</div>
-          <div className="text-[10px] text-[#6d7688] mb-2">deepest engagements, most cited first</div>
-          <div className="space-y-1">
-            {onlyA.length === 0 && <div className="text-[11px] text-[#5c6577] italic">No exclusive citations</div>}
-            {onlyA.map((n) => (
-              <button
-                key={n.key}
-                onClick={() => onSelectOnly('a', n)}
-                className="w-full flex items-center justify-between gap-1.5 px-1.5 py-1 rounded hover:bg-[#1a1f2b] text-left group"
-              >
-                <span className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: DEPTH_COLORS[n.deepest_engagement] }} />
-                  <span className="text-[11.5px] text-[#c7cedc] group-hover:text-white truncate">{n.name}</span>
-                </span>
-                <span className="text-[11px] text-[#7c8599] tabular-nums">{n.events}</span>
-              </button>
+      <div className="grid lg:grid-cols-[190px_1fr_190px]">
+        <OnlyList name={a} nodes={data.only_a} onPick={(n) => onSelect('a', n)} />
+        <div className="relative">
+          <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[68vh] block" fontFamily="Inter Variable, sans-serif">
+            <rect width={W} height={H} fill="#11141a" />
+            <line x1={W / 2} y1={28} x2={W / 2} y2={H - 52} stroke="#2a3242" />
+            <text x={W / 2} y={18} textAnchor="middle" fill="#8b94a6" fontSize="10">citado igualmente pelos dois</text>
+            {anchors.map((t) => (
+              <g key={t.x} textAnchor="middle">
+                <circle cx={t.x} cy={CY} r={44} fill="#1a202c" stroke="#2c3547" />
+                <text x={t.x} y={CY - 4} fill="#eef1f7" fontSize="13" fontWeight="600">{t.name}</text>
+                <text x={t.x} y={CY + 12} fill="#8b94a6" fontSize="10">{t.texts} {t.texts === 1 ? 'obra' : 'obras'}</text>
+                <text x={t.x} y={CY + 62} fill="#8b94a6" fontSize="9.5">cita {t.other} {t.cites}×</text>
+              </g>
             ))}
-          </div>
-        </div>
+            {!sharedPersons.length && <text x={W / 2} y={CY} textAnchor="middle" fill="#8b94a6" fontSize="13">Nenhum autor citado pelos dois.</text>}
 
-        {/* Center: Split-Circle Log-Ratio Diagram */}
-        <div className="relative bg-[#11141a] p-2">
-          <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[490px] block">
-            {/* Equal midline */}
-            <line x1={W / 2} y1={28} x2={W / 2} y2={H - 52} stroke="#2a3242" strokeDasharray="3 4" />
-            <text x={W / 2} y={18} textAnchor="middle" fill="#778196" fontSize="10">
-              cited equally by both
-            </text>
-
-            {/* Anchor circles A (left) and B (right) */}
-            <g>
-              <circle cx={56} cy={CY} r={44} fill="#161b24" stroke="#2c3547" strokeWidth={1.2} />
-              <text x={56} y={CY - 4} textAnchor="middle" fill="#eef1f7" fontSize="13" fontWeight="600">{shortA}</text>
-              <text x={56} y={CY + 12} textAnchor="middle" fill="#8b94a6" fontSize="10">{textsA} texts</text>
-              <text x={56} y={CY + 62} textAnchor="middle" fill="#768096" fontSize="9.5">cites {shortB}</text>
-              <text x={56} y={CY + 74} textAnchor="middle" fill="#768096" fontSize="9.5">
-                {crossCitations.a_cites_b_events}× in {crossCitations.a_cites_b_texts}t
-              </text>
-            </g>
-
-            <g>
-              <circle cx={W - 56} cy={CY} r={44} fill="#161b24" stroke="#2c3547" strokeWidth={1.2} />
-              <text x={W - 56} y={CY - 4} textAnchor="middle" fill="#eef1f7" fontSize="13" fontWeight="600">{shortB}</text>
-              <text x={W - 56} y={CY + 12} textAnchor="middle" fill="#8b94a6" fontSize="10">{textsB} texts</text>
-              <text x={W - 56} y={CY + 62} textAnchor="middle" fill="#768096" fontSize="9.5">cites {shortA}</text>
-              <text x={W - 56} y={CY + 74} textAnchor="middle" fill="#768096" fontSize="9.5">
-                {crossCitations.b_cites_a_events}× in {crossCitations.b_cites_a_texts}t
-              </text>
-            </g>
-
-            {/* Split-half shared circles */}
             {placed.map((p: any) => {
-              const colL = DEPTH_COLORS[p.a_depth] || '#385587';
-              const colR = DEPTH_COLORS[p.b_depth] || '#385587';
-              const isHover = hovered?.key === p.key;
-              const r = p.r;
-              const leftArc = `M 0 ${-r} A ${r} ${r} 0 0 0 0 ${r} Z`;
-              const rightArc = `M 0 ${-r} A ${r} ${r} 0 0 1 0 ${r} Z`;
-
+              const active = hovered?.key === p.key;
+              const { r } = p;
               return (
-                <g
-                  key={p.key}
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHovered(p)}
-                  onMouseLeave={() => setHovered((cur) => (cur?.key === p.key ? null : cur))}
-                  onClick={() => onSelectShared(p)}
+                <g key={p.key} className="cursor-pointer" tabIndex={0} role="button" aria-label={`${p.name}: ${a} ${p.a_events}, ${b} ${p.b_events}`}
+                  onMouseEnter={() => setHovered(p)} onMouseLeave={() => setHovered(null)}
+                  onFocus={() => setHovered(p)} onBlur={() => setHovered(null)}
+                  onClick={() => onSelect(p.a_events >= p.b_events ? 'a' : 'b', p)}
+                  onKeyDown={(e) => e.key === 'Enter' && onSelect(p.a_events >= p.b_events ? 'a' : 'b', p)}
                 >
                   {p.showLeader && (
-                    <line
-                      x1={p.edgeX}
-                      y1={p.edgeY}
-                      x2={p.lx + (p.anchor === 'start' ? -3 : p.anchor === 'end' ? 3 : 0)}
-                      y2={p.ly}
-                      stroke={isHover ? '#7ab3ff' : '#434f68'}
-                      strokeWidth={isHover ? 1.2 : 0.85}
-                      pointerEvents="none"
-                    />
+                    <line x1={p.edgeX} y1={p.edgeY} x2={p.lx + (p.anchor === 'start' ? -3 : p.anchor === 'end' ? 3 : 0)} y2={p.ly} stroke="#434f68" />
                   )}
                   <g transform={`translate(${p.x}, ${p.y})`}>
-                    <path d={leftArc} fill={colL} fillOpacity={isHover ? 1 : 0.92} />
-                    <path d={rightArc} fill={colR} fillOpacity={isHover ? 1 : 0.92} />
-                    <line x1={0} y1={-r} x2={0} y2={r} stroke="#0f1116" strokeWidth={1.2} />
-                    <circle
-                      cx={0}
-                      cy={0}
-                      r={r}
-                      fill="none"
-                      stroke={isHover ? '#ffffff' : '#0f1116'}
-                      strokeWidth={isHover ? 1.8 : 1.1}
-                    />
+                    <path d={`M 0 ${-r} A ${r} ${r} 0 0 0 0 ${r} Z`} fill={color(p.a_depth)} />
+                    <path d={`M 0 ${-r} A ${r} ${r} 0 0 1 0 ${r} Z`} fill={color(p.b_depth)} />
+                    <line y1={-r} y2={r} stroke="#11141a" strokeWidth={2} />
+                    <circle r={r} fill="none" stroke={active ? '#ffffff' : '#11141a'} strokeWidth={2} />
                   </g>
-                  {p.fitsInside ? (
-                    <g pointerEvents="none" transform={`translate(${p.x}, ${p.y})`}>
-                      <text x={0} y={-2} textAnchor="middle" fill="#ffffff" fontSize="10.5" fontWeight="600">
-                        {p.surname}
-                      </text>
-                      <text x={0} y={11} textAnchor="middle" fill="#dce8ff" fontSize="9" className="tabular-nums">
-                        {p.a_events} | {p.b_events}
-                      </text>
-                    </g>
-                  ) : (
-                    <g pointerEvents="none">
-                      <text
-                        x={p.lx}
-                        y={p.ly - 1}
-                        textAnchor={p.anchor}
-                        fill={isHover ? '#ffffff' : '#e6ebf4'}
-                        fontSize="10.2"
-                        fontWeight="500"
-                        paintOrder="stroke"
-                        stroke="#11141a"
-                        strokeWidth={3}
-                      >
-                        {p.surname}
-                      </text>
-                      <text
-                        x={p.lx}
-                        y={p.ly + 10}
-                        textAnchor={p.anchor}
-                        fill="#9aa6be"
-                        fontSize="8.8"
-                        className="tabular-nums"
-                        paintOrder="stroke"
-                        stroke="#11141a"
-                        strokeWidth={2.5}
-                      >
-                        {p.a_events} | {p.b_events}
-                      </text>
-                    </g>
-                  )}
+                  <g pointerEvents="none" textAnchor={p.anchor} paintOrder="stroke" stroke="#11141a" strokeWidth={3} strokeLinejoin="round">
+                    <text x={p.lx} y={p.ly - 1} fill="#ffffff" fontSize="10.5" fontWeight="600">{p.surname}</text>
+                    <text x={p.lx} y={p.ly + 11} fill="#c3cde0" fontSize="9">{p.a_events} | {p.b_events}</text>
+                  </g>
                 </g>
               );
             })}
 
-            {/* Bottom log-ratio axis matching media_4.jpg & media_5.jpg */}
-            <g transform={`translate(0, ${H - 42})`}>
-              <line x1={120} y1={0} x2={W - 120} y2={0} stroke="#363f52" />
-              {[
-                { label: '10×', x: 160 },
-                { label: '3×', x: 265 },
-                { label: 'equal', x: W / 2 },
-                { label: '3×', x: W - 265 },
-                { label: '10×', x: W - 160 },
-              ].map((tick, i) => (
-                <g key={i}>
-                  <line x1={tick.x} y1={-4} x2={tick.x} y2={4} stroke="#4a556c" />
-                  <text x={tick.x} y={16} textAnchor="middle" fill="#8b94a6" fontSize="9.5">{tick.label}</text>
-                </g>
-              ))}
-              <text x={140} y={32} textAnchor="start" fill="#7c8599" fontSize="10">
-                ◀ {shortA} cites them more
-              </text>
-              <text x={W - 140} y={32} textAnchor="end" fill="#7c8599" fontSize="10">
-                {shortB} cites them more ▶
-              </text>
+            <g transform={`translate(0, ${H - 42})`} fill="#8b94a6" fontSize="9.5" textAnchor="middle">
+              <line x1={120} x2={W - 120} stroke="#363f52" />
+              <text x={160} y={16}>10×</text>
+              <text x={265} y={16}>3×</text>
+              <text x={W / 2} y={16}>igual</text>
+              <text x={W - 265} y={16}>3×</text>
+              <text x={W - 160} y={16}>10×</text>
+              <text x={210} y={32}>{a} cita mais</text>
+              <text x={W - 210} y={32}>{b} cita mais</text>
             </g>
           </svg>
-
           {hovered && (
-            <div className="pointer-events-none absolute top-3 right-3 w-64 bg-[#161a23]/95 border border-[#2f384b] rounded-lg p-2.5 shadow-xl">
-              <div className="font-semibold text-[#f1f4f9] text-[12.5px]">{hovered.name}</div>
-              <div className="grid grid-cols-2 gap-2 mt-2 text-[11px]">
-                <div className="bg-[#11141a] rounded p-1.5 border border-[#222836]">
-                  <div className="text-[#8b94a6] text-[10px]">{shortA}</div>
-                  <div className="text-[#eef1f7] font-semibold tabular-nums">{hovered.a_events}× in {hovered.a_texts}t</div>
-                  <div className="text-[10px] text-[#7ab3ff]">{hovered.a_depth}</div>
-                </div>
-                <div className="bg-[#11141a] rounded p-1.5 border border-[#222836]">
-                  <div className="text-[#8b94a6] text-[10px]">{shortB}</div>
-                  <div className="text-[#eef1f7] font-semibold tabular-nums">{hovered.b_events}× in {hovered.b_texts}t</div>
-                  <div className="text-[10px] text-[#7ab3ff]">{hovered.b_depth}</div>
-                </div>
-              </div>
-              <div className="text-[10px] text-[#5aa0ff] mt-2">Click for side-by-side Citation Ledgers →</div>
+            <div className="pointer-events-none absolute top-3 right-3 w-60 card p-3 text-xs shadow-2xl">
+              <div className="font-semibold text-[13px]">{hovered.name}</div>
+              <div className="mt-1">{a}: {hovered.a_events}× · {DEPTHS[hovered.a_depth]?.label}</div>
+              <div>{b}: {hovered.b_events}× · {DEPTHS[hovered.b_depth]?.label}</div>
             </div>
           )}
         </div>
-
-        {/* Right: Only B cites */}
-        <div className="p-3 bg-[#101319] max-h-[500px] overflow-y-auto">
-          <div className="text-[11.5px] font-semibold text-[#dce2ed]">Only {shortB} cites</div>
-          <div className="text-[10px] text-[#6d7688] mb-2">deepest engagements, most cited first</div>
-          <div className="space-y-1">
-            {onlyB.length === 0 && <div className="text-[11px] text-[#5c6577] italic">No exclusive citations</div>}
-            {onlyB.map((n) => (
-              <button
-                key={n.key}
-                onClick={() => onSelectOnly('b', n)}
-                className="w-full flex items-center justify-between gap-1.5 px-1.5 py-1 rounded hover:bg-[#1a1f2b] text-left group"
-              >
-                <span className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: DEPTH_COLORS[n.deepest_engagement] }} />
-                  <span className="text-[11.5px] text-[#c7cedc] group-hover:text-white truncate">{n.name}</span>
-                </span>
-                <span className="text-[11px] text-[#7c8599] tabular-nums">{n.events}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="px-4 py-1.5 border-t border-[#1f2430] text-[10.5px] text-[#6d7688] bg-[#13161d]">
-        {sharedPersons.length} shared researchers · left to right = who cites them more · area = smaller of the two counts · split colors compare engagement depth · click any circle for both ledgers
+        <OnlyList name={b} nodes={data.only_b} onPick={(n) => onSelect('b', n)} />
       </div>
     </div>
   );
-};
+}

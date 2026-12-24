@@ -1,11 +1,22 @@
-﻿$ErrorActionPreference = "Stop"
+param(
+    # Arquivo do acervo, dentro de data\
+    [string]$DbName = "meu_acervo.db"
+)
+
+$ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$BackendDir = Join-Path $Root "backend"
+$env:COTEJO_DB_PATH = Join-Path $Root "data\$DbName"
 
-# Localhost-only convenience launcher (NEVER used with cloudflared — tunneled traffic is STILL fail-closed!)
-$env:STACKS_REQUIRE_CF_ACCESS = "0"
-Write-Host "Starting Stacks & Referee (localhost-only mode on http://127.0.0.1:8000)..." -ForegroundColor Cyan
-Write-Host "For public internet access behind Cloudflare Access Google Sign-In, run .\start-public-tunnel.ps1 instead." -ForegroundColor Yellow
+if (-not (Test-Path (Join-Path $Root "frontend\dist\index.html"))) {
+    Write-Host "Montando a interface pela primeira vez..." -ForegroundColor Cyan
+    Push-Location (Join-Path $Root "frontend")
+    bun install
+    bun run build
+    Pop-Location
+}
 
-Set-Location $BackendDir
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+Write-Host "Acervo: $env:COTEJO_DB_PATH" -ForegroundColor Cyan
+Write-Host "Abra http://127.0.0.1:8000/ no navegador. Ctrl+C encerra." -ForegroundColor Yellow
+
+Push-Location (Join-Path $Root "backend")
+try { uv run python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 } finally { Pop-Location }

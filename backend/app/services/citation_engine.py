@@ -1,13 +1,13 @@
 import json
 import math
 import sqlite3
-import time
 from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, AsyncIterator, Dict, List, Optional, Set, Tuple
 
-from app.db import db_session, json_loads
-from app.services.llm_provider import get_settings, stream_with_llm, synthesize_with_llm
+from app.db import db_session
+from app.services.llm_provider import ai_enabled, get_settings, stream_llm
+from app.services.pages import page_ref
 
 DEPTH_RANK = {
     "central": 4,
@@ -26,8 +26,23 @@ DEPTH_WEIGHT = {
 }
 
 
-def _get_thinker_work_ids(conn: sqlite3.Connection, thinker_id: int) -> List[sqlite3.Row]:
-    return conn.execute(
+def citing_authors(conn: sqlite3.Connection, works: Optional[Set[int]] = None) -> List[Dict[str, Any]]:
+    """The authors with citations in these works, or in any: those a map can start from."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            """SELECT t.id, t.name, COUNT(*) AS cites FROM citation_events ce
+               JOIN work_authors wa ON wa.work_id = ce.citing_work_id JOIN thinkers t ON t.id = wa.thinker_id
+               WHERE :works IS NULL OR ce.citing_work_id IN (SELECT value FROM json_each(:works))
+               GROUP BY t.id ORDER BY cites DESC, t.name""",
+            {"works": None if works is None else json.dumps(sorted(works))},
+        )
+    ]
+
+
+def _get_thinker_work_ids(conn: sqlite3.Connection, thinker_id: int, works: Optional[Set[int]] = None) -> List[sqlite3.Row]:
+    """The works of an author: all of them or, with `works`, those that are among these."""
+    rows = conn.execute(
         """SELECT DISTINCT w.*
            FROM works w
            JOIN work_authors wa ON wa.work_id = w.id
@@ -35,6 +50,15 @@ def _get_thinker_work_ids(conn: sqlite3.Connection, thinker_id: int) -> List[sql
            ORDER BY w.year DESC, w.citation_count DESC""",
         (thinker_id,),
     ).fetchall()
+    return rows if works is None else [r for r in rows if r["id"] in works]
+
+
+THESE = "(? IS NULL OR ce.id IN (SELECT value FROM json_each(?)))"
+
+
+def _these(only: Optional[Set[int]]) -> List[Optional[str]]:
+    """The parameters of `THESE`."""
+    return [None if only is None else json.dumps(sorted(only))] * 2
 
 
 def _filter_events(
@@ -48,8 +72,11 @@ def _filter_events(
     where_locs: Optional[List[str]] = None,
     how_cited: Optional[List[str]] = None,
     search_q: str = "",
+    only: Optional[Set[int]] = None,
+    works: Optional[Set[int]] = None,
 ) -> Tuple[List[sqlite3.Row], List[sqlite3.Row], Dict[str, Any]]:
-    all_works = _get_thinker_work_ids(conn, thinker_id)
+    """`only` are the citations that count, as those in the highlights with a code: see services/coded.py. `works` are the ones that cite, as in the maps."""
+    all_works = _get_thinker_work_ids(conn, thinker_id, works)
     work_type_counts = Counter(w["work_type"] for w in all_works)
 
     in_scope_works = []
@@ -83,9 +110,11 @@ def _filter_events(
             FROM citation_events ce
             JOIN works cw ON cw.id = ce.citing_work_id
             LEFT JOIN works tw ON tw.id = ce.cited_work_id
-            WHERE ce.citing_work_id IN ({placeholders})""",
+            WHERE ce.citing_work_id IN ({placeholders}) AND ce.cited_kind = 'work'""",  # a map of authors: archives and newspapers are not
         in_scope_ids,
     ).fetchall()
+    if only is not None:
+        raw_events = [e for e in raw_events if e["id"] in only]
 
     where_counts = Counter(e["where_loc"] for e in raw_events)
     how_counts = Counter(e["how_cited"] for e in raw_events)
@@ -134,10 +163,12 @@ def get_citation_universe(
     where_locs: Optional[List[str]] = None,
     how_cited: Optional[List[str]] = None,
     search_q: str = "",
+    only: Optional[Set[int]] = None,
+    works: Optional[Set[int]] = None,
 ) -> Dict[str, Any]:
     thinker = conn.execute("SELECT * FROM thinkers WHERE id = ?", (thinker_id,)).fetchone()
     if not thinker:
-        raise ValueError(f"Thinker {thinker_id} not found")
+        raise ValueError("Autor não encontrado.")
 
     all_works, events, meta = _filter_events(
         conn,
@@ -150,13 +181,14 @@ def get_citation_universe(
         where_locs=where_locs,
         how_cited=how_cited,
         search_q=search_q,
+        only=only,
+        works=works,
     )
 
     # Aggregate by cited person
     person_map: Dict[str, Dict[str, Any]] = {}
     work_agg: Dict[str, Dict[str, Any]] = {}
     yearly_totals: Dict[int, int] = defaultdict(int)
-    person_yearly: Dict[str, Dict[int, int]] = defaultdict(lambda: defaultdict(int))
 
     # Memo lookup
     memo_targets = set(
@@ -177,9 +209,9 @@ def get_citation_universe(
 
     for e in events:
         pkey = str(e["cited_thinker_id"]) if e["cited_thinker_id"] else f"name:{e['cited_author_name']}"
-        cyear = int(e["citing_year"] or 2024)
-        yearly_totals[cyear] += 1
-        person_yearly[pkey][cyear] += 1
+        cyear = int(e["citing_year"] or 0)
+        if cyear:
+            yearly_totals[cyear] += 1
 
         if pkey not in person_map:
             person_map[pkey] = {
@@ -256,11 +288,6 @@ def get_citation_universe(
             + texts_count * 6.0
         )
         dominant_stance = p["stances"].most_common(1)[0][0] if p["stances"] else "cites"
-        dc_parts = []
-        for lvl in ["central", "substantive", "supporting", "passing", "undetermined"]:
-            if p["depth_counts"][lvl]:
-                dc_parts.append(f"{p['depth_counts'][lvl]} {lvl}")
-        blurb = f"Across {works_cited} cited work{'s' if works_cited != 1 else ''} ({', '.join(dc_parts)}): {p['top_work_title']} ({p['top_work_year']}): {p['sample_explanation']}"
 
         nodes.append(
             {
@@ -279,7 +306,6 @@ def get_citation_universe(
                 "dominant_stance": dominant_stance,
                 "top_work_title": p["top_work_title"],
                 "top_work_year": p["top_work_year"],
-                "blurb": blurb,
                 "held": p["held"],
                 "referee": p["referee"],
                 "has_memo": p["has_memo"],
@@ -324,32 +350,7 @@ def get_citation_universe(
     if len(featured_central) < 3:
         featured_central = works_list[:3]
 
-    # Timeline data (yearly totals + top 12 leading persons aligned spark-bars)
-    all_years = sorted(yearly_totals.keys()) if yearly_totals else [2020, 2021, 2022, 2023, 2024, 2025]
-    min_y, max_y = min(all_years), max(all_years)
-    year_axis = list(range(min_y, max_y + 1))
-    timeline_totals = [{"year": y, "count": yearly_totals.get(y, 0)} for y in year_axis]
-
-    top12_for_timeline = sorted(shown_nodes[:12], key=lambda x: x["events"], reverse=True)
-    max_row_peak = 1
-    timeline_rows = []
-    for n in top12_for_timeline:
-        series = [{"year": y, "count": person_yearly[n["key"]].get(y, 0)} for y in year_axis]
-        peak_pt = max(series, key=lambda pt: pt["count"]) if series else {"year": max_y, "count": 0}
-        max_row_peak = max(max_row_peak, peak_pt["count"])
-        timeline_rows.append(
-            {
-                "key": n["key"],
-                "thinker_id": n["thinker_id"],
-                "name": n["name"],
-                "total": n["events"],
-                "first_year": n["first_year"],
-                "last_year": n["last_year"],
-                "peak_year": peak_pt["year"],
-                "peak_count": peak_pt["count"],
-                "series": series,
-            }
-        )
+    min_y, max_y = min(yearly_totals, default=0), max(yearly_totals, default=0)
 
     # Essays & Memos
     essays = [
@@ -408,6 +409,7 @@ def get_citation_universe(
         "summary": {
             "total_references": len(work_agg),
             "total_events": len(events),
+            "checked_events": sum(e["review"] != "" for e in events),
             "total_persons": total_persons,
             "shown_persons": len(shown_nodes),
             "texts_held": len(all_works),
@@ -438,12 +440,6 @@ def get_citation_universe(
         "nodes": shown_nodes,
         "works": works_list,
         "texts": texts_out,
-        "timeline": {
-            "years": year_axis,
-            "totals": timeline_totals,
-            "max_row_peak": max_row_peak,
-            "rows": timeline_rows,
-        },
         "essay": essays[0] if essays else None,
         "memos": memos,
     }
@@ -457,10 +453,12 @@ def get_shared_universe(
     include_self: bool = False,
     top_n: int = 60,
     search_q: str = "",
+    only: Optional[Set[int]] = None,
+    works: Optional[Set[int]] = None,
 ) -> Dict[str, Any]:
-    """Exact Morozov A ∩ B Split-Circle Asymmetric Comparison."""
-    uni_a = get_citation_universe(conn, thinker_a_id, min_events=1, include_self=include_self, top_n=500, search_q=search_q)
-    uni_b = get_citation_universe(conn, thinker_b_id, min_events=1, include_self=include_self, top_n=500, search_q=search_q)
+    """Whom two authors both cite, and whom only one of them does."""
+    uni_a = get_citation_universe(conn, thinker_a_id, min_events=1, include_self=include_self, top_n=500, search_q=search_q, only=only, works=works)
+    uni_b = get_citation_universe(conn, thinker_b_id, min_events=1, include_self=include_self, top_n=500, search_q=search_q, only=only, works=works)
 
     # Direct cross-citation check: A cites B & B cites A
     a_work_ids = [t["id"] for t in uni_a["texts"]]
@@ -471,8 +469,8 @@ def get_shared_universe(
             return 0, 0
         ph = ",".join("?" for _ in src_wids)
         row = conn.execute(
-            f"SELECT COUNT(*) AS ev, COUNT(DISTINCT citing_work_id) AS tx FROM citation_events WHERE citing_work_id IN ({ph}) AND cited_thinker_id = ?",
-            src_wids + [tgt_tid],
+            f"SELECT COUNT(*) AS ev, COUNT(DISTINCT citing_work_id) AS tx FROM citation_events ce WHERE citing_work_id IN ({ph}) AND cited_thinker_id = ? AND {THESE}",
+            [*src_wids, tgt_tid, *_these(only)],
         ).fetchone()
         return int(row["ev"]), int(row["tx"])
 
@@ -516,7 +514,7 @@ def get_shared_universe(
         )
     shared_persons.sort(key=lambda x: (x["min_events"], x["sum_events"]), reverse=True)
 
-    # Shared Works (exact papers cited by both A and B — media_8.jpg!)
+    # Shared Works
     wmap_a = {w["key"]: w for w in uni_a["works"]}
     wmap_b = {w["key"]: w for w in uni_b["works"]}
     wkeys_shared = set(wmap_a.keys()) & set(wmap_b.keys())
@@ -574,6 +572,7 @@ def get_shared_universe(
             "shared_persons_total": len(shared_persons),
             "shared_works_total": len(shared_works),
         },
+        "same_works": bool(a_work_ids) and sorted(a_work_ids) == sorted(b_work_ids),
         "only_a": only_a,
         "only_b": only_b,
         "shared_persons": shared_persons[:top_n],
@@ -587,39 +586,41 @@ def get_citation_ledger(
     source_thinker_id: int,
     target_thinker_id: Optional[int] = None,
     target_author_name: Optional[str] = None,
+    only: Optional[Set[int]] = None,
+    works: Optional[Set[int]] = None,
 ) -> Dict[str, Any]:
-    """Exact Morozov CITATION LEDGER right-hand drawer (media_6.jpg & media_9.jpg)."""
+    """Every passage in which one author cites another, by work."""
     src = conn.execute("SELECT id, name, slug FROM thinkers WHERE id = ?", (source_thinker_id,)).fetchone()
     if not src:
-        raise ValueError("Source thinker not found")
+        raise ValueError("Autor não encontrado.")
 
-    src_work_ids = [int(r["id"]) for r in _get_thinker_work_ids(conn, source_thinker_id)]
+    src_work_ids = [int(r["id"]) for r in _get_thinker_work_ids(conn, source_thinker_id, works)]
     if not src_work_ids:
         return {"source": dict(src), "target_name": target_author_name or "", "total_events": 0, "works_by_importance": [], "texts": []}
 
     ph = ",".join("?" for _ in src_work_ids)
     if target_thinker_id:
         tgt = conn.execute("SELECT id, name, slug FROM thinkers WHERE id = ?", (target_thinker_id,)).fetchone()
-        tgt_name = tgt["name"] if tgt else (target_author_name or "Unknown")
+        tgt_name = tgt["name"] if tgt else (target_author_name or "")
         rows = conn.execute(
             f"""SELECT ce.*, cw.title AS citing_title, cw.year AS citing_year, cw.venue AS citing_venue,
-                       cw.bib_key AS citing_bib_key, cw.pdf_path AS citing_pdf_path
+                       cw.bib_key AS citing_bib_key
                 FROM citation_events ce
                 JOIN works cw ON cw.id = ce.citing_work_id
-                WHERE ce.citing_work_id IN ({ph}) AND ce.cited_thinker_id = ?
+                WHERE ce.citing_work_id IN ({ph}) AND ce.cited_thinker_id = ? AND {THESE}
                 ORDER BY cw.year ASC, ce.page_num ASC""",
-            src_work_ids + [target_thinker_id],
+            [*src_work_ids, target_thinker_id, *_these(only)],
         ).fetchall()
     else:
-        tgt_name = target_author_name or "Unknown"
+        tgt_name = target_author_name or ""
         rows = conn.execute(
             f"""SELECT ce.*, cw.title AS citing_title, cw.year AS citing_year, cw.venue AS citing_venue,
-                       cw.bib_key AS citing_bib_key, cw.pdf_path AS citing_pdf_path
+                       cw.bib_key AS citing_bib_key
                 FROM citation_events ce
                 JOIN works cw ON cw.id = ce.citing_work_id
-                WHERE ce.citing_work_id IN ({ph}) AND lower(ce.cited_author_name) = lower(?)
+                WHERE ce.citing_work_id IN ({ph}) AND lower(ce.cited_author_name) = lower(?) AND {THESE}
                 ORDER BY cw.year ASC, ce.page_num ASC""",
-            src_work_ids + [tgt_name],
+            [*src_work_ids, tgt_name, *_these(only)],
         ).fetchall()
 
     # Group by cited work (for "Cited works by importance")
@@ -661,6 +662,7 @@ def get_citation_ledger(
                     "citing_title": r["citing_title"],
                     "citing_year": r["citing_year"],
                     "page_num": r["page_num"],
+                    "printed_page": r["printed_page"],
                     "section_name": r["section_name"],
                     "stance": r["stance"],
                 }
@@ -687,6 +689,7 @@ def get_citation_ledger(
                 "stance": r["stance"],
                 "engagement_depth": r["engagement_depth"],
                 "page_num": r["page_num"],
+                "printed_page": r["printed_page"],
                 "section_name": r["section_name"],
                 "quote_passage": r["quote_passage"],
                 "explanation": r["explanation"],
@@ -714,16 +717,16 @@ def get_citation_ledger(
     # Check "cited back?" reciprocity!
     cited_back = {"checked": True, "events": 0, "texts": 0, "sample_works": []}
     if target_thinker_id:
-        tgt_wids = [int(r["id"]) for r in _get_thinker_work_ids(conn, target_thinker_id)]
+        tgt_wids = [int(r["id"]) for r in _get_thinker_work_ids(conn, target_thinker_id, works)]
         if tgt_wids:
             ph2 = ",".join("?" for _ in tgt_wids)
             cb_rows = conn.execute(
                 f"""SELECT cw.id, cw.title, cw.year, COUNT(*) AS cnt
                     FROM citation_events ce
                     JOIN works cw ON cw.id = ce.citing_work_id
-                    WHERE ce.citing_work_id IN ({ph2}) AND ce.cited_thinker_id = ?
+                    WHERE ce.citing_work_id IN ({ph2}) AND ce.cited_thinker_id = ? AND {THESE}
                     GROUP BY cw.id ORDER BY cnt DESC""",
-                tgt_wids + [source_thinker_id],
+                [*tgt_wids, source_thinker_id, *_these(only)],
             ).fetchall()
             cited_back["events"] = sum(int(r["cnt"]) for r in cb_rows)
             cited_back["texts"] = len(cb_rows)
@@ -757,327 +760,52 @@ def get_citation_ledger(
     }
 
 
-def _build_citation_event_prompt(row: sqlite3.Row) -> Tuple[str, str, str]:
-    fallback = (
-        f"**Rhetorical Function ({row['stance'].replace('_', ' ').title()} · {row['engagement_depth'].title()} Engagement)**\n\n"
-        f"In *{row['citing_title']}* ({row['citing_year']}, {row['section_name']}, p. {row['page_num']}), the authors cite "
-        f"*{row['cited_title']}* ({row['cited_year']}) via an **{row['how_cited']}** reference.\n\n"
-        f"- **Logged note:** {row['explanation']}\n"
-        f"- **Verification check:** Confirm whether the claim in this passage holds under the exact experimental or theoretical assumptions of {row['cited_author_name']} ({row['cited_year']})."
-    )
-    sys_prompt = (
-        "You are a scholarly citation-forensics analyst in Stacks & The Referee. "
-        "Respond in crisp, scannable GitHub-Flavored Markdown (3 short bulleted sections: "
-        "**Technical Role**, **Relationship to Source**, and **Verification Caveat**; <= 180 words total). "
-        "Use standard KaTeX math (`$...$`) when referencing complexity or formal bounds, and cite local keys via `\\cite{bib_key}` if provided."
-    )
-    citing_ref = f" (`\\cite{{{row['citing_bib_key']}}}`)" if row["citing_bib_key"] else ""
-    cited_ref = f" (`\\cite{{{row['cited_bib_key']}}}`)" if row["cited_bib_key"] else ""
-    user_prompt = (
-        f"Citing paper: {row['citing_title']} ({row['citing_year']}){citing_ref} — {row['section_name']}, PDF p. {row['page_num']}\n"
-        f"Cited work: {row['cited_title']} ({row['cited_year']}) by {row['cited_author_name']}{cited_ref}\n"
-        f"Logged stance / depth: {row['stance']} / {row['engagement_depth']} ({row['how_cited']})\n"
-        f"Passage:\n> {row['quote_passage']}\n\n"
-        f"Cited work abstract:\n{row['cited_abstract'] or 'Not indexed locally.'}\n\n"
-        "Explain the exact technical role of this citation, how it builds on / answers / critiques the source, "
-        "and one concrete methodological or scope caveat a reader should verify."
-    )
-    return sys_prompt, user_prompt, fallback
+MEMO_SYSTEM = (
+    "Você resume, em português, dados de citação de um acervo de história. Use só os dados recebidos, "
+    "sem acrescentar obras, datas ou interpretações que não estejam neles. Markdown curto."
+)
 
 
-def _fetch_citation_event_row(conn: sqlite3.Connection, event_id: int) -> sqlite3.Row:
-    row = conn.execute(
-        """SELECT ce.*, cw.title AS citing_title, cw.year AS citing_year, cw.venue AS citing_venue,
-                  cw.bib_key AS citing_bib_key, tw.bib_key AS cited_bib_key, tw.abstract AS cited_abstract
-           FROM citation_events ce
-           JOIN works cw ON cw.id = ce.citing_work_id
-           LEFT JOIN works tw ON tw.id = ce.cited_work_id
-           WHERE ce.id = ?""",
-        (event_id,),
-    ).fetchone()
-    if not row:
-        raise ValueError("Citation event not found")
-    return row
+def _memo_data(conn: sqlite3.Connection, kind: str, source_id: int, target_id: Optional[int]) -> Tuple[str, str]:
+    """The title of a memo and the figures the model may use to write it."""
+    if kind == "shared_essay":
+        sh = get_shared_universe(conn, source_id, target_id)
+        a, b = sh["thinker_a"]["name"], sh["thinker_b"]["name"]
+        lines = [f"Autores citados por ambos: {sh['jaccard']['persons_pct']}%"]
+        lines += [f"- {p['name']}: {a} cita {p['a_events']}x, {b} cita {p['b_events']}x" for p in sh["shared_persons"][:12]]
+        lines += [f"Só {a} cita: {', '.join(p['name'] for p in sh['only_a'][:10])}"]
+        lines += [f"Só {b} cita: {', '.join(p['name'] for p in sh['only_b'][:10])}"]
+        return f"{a} e {b}: o que citam em comum", "\n".join(lines)
+    if kind == "citation_memo":
+        ledger = get_citation_ledger(conn, source_id, target_id)
+        lines = []
+        for w in ledger["works_by_importance"][:8]:
+            lines.append(f"- {w['title']} ({w['year']}), {w['events_count']} citações")
+            lines += [f"  {page_ref(p)}: {p['quote']}" for p in w["passages"]]
+        return f"{ledger['source']['name']} cita {ledger['target_name']}", "\n".join(lines)
+    uni = get_citation_universe(conn, source_id)
+    lines = [f"- {n['name']}: {n['events']} citações; obra principal: {n['top_work_title']}" for n in uni["nodes"][:20]]
+    return f"Quem {uni['thinker']['name']} cita", "\n".join(lines)
 
 
-async def explain_citation_event(conn: sqlite3.Connection, event_id: int) -> Dict[str, Any]:
-    row = _fetch_citation_event_row(conn, event_id)
-    sys_prompt, user_prompt, fallback = _build_citation_event_prompt(row)
-    analysis, model_used = await synthesize_with_llm(
-        conn,
-        sys_prompt,
-        user_prompt,
-        fallback,
-        thinking_level="low",
-    )
-    conn.execute("UPDATE citation_events SET explanation = ? WHERE id = ?", (analysis, event_id))
-    return {"event_id": event_id, "explanation": analysis, "model_used": model_used}
-
-
-async def stream_explain_citation_event(event_id: int) -> AsyncIterator[Dict[str, Any]]:
-    t0 = time.monotonic()
-
-    def elapsed_ms() -> int:
-        return int((time.monotonic() - t0) * 1000)
-
-    yield {
-        "type": "step",
-        "id": "context",
-        "title": "Load citation passage & source abstract",
-        "status": "running",
-        "detail": f"Reading citation event #{event_id}…",
-        "elapsed_ms": elapsed_ms(),
-    }
+async def stream_memo(kind: str, source_id: int, target_id: Optional[int] = None) -> AsyncIterator[Dict[str, Any]]:
     with db_session() as conn:
-        try:
-            row = _fetch_citation_event_row(conn, event_id)
-        except ValueError as e:
-            yield {"type": "error", "detail": str(e)}
-            return
-        sys_prompt, user_prompt, fallback = _build_citation_event_prompt(row)
         cfg = get_settings(conn)
-        ctx_detail = f"{row['citing_title'][:44]} ({row['citing_year']}) → {row['cited_title'][:40]} · p. {row['page_num']}"
-
-    yield {
-        "type": "step",
-        "id": "context",
-        "title": "Load citation passage & source abstract",
-        "status": "done",
-        "detail": ctx_detail,
-        "elapsed_ms": elapsed_ms(),
-    }
-
-    final_text = fallback
-    model_used = "deterministic-engine"
-    thoughts = ""
-
-    async for ev in stream_with_llm(
-        cfg,
-        sys_prompt,
-        user_prompt,
-        fallback,
-        thinking_level="low",
-        timeout_seconds=75,
-        task_label="Analyze citation forensics",
-    ):
-        if ev.get("type") == "llm_done":
-            final_text = str(ev.get("text") or fallback)
-            model_used = str(ev.get("model_used") or "deterministic-engine")
-            thoughts = str(ev.get("thoughts") or "")
-        else:
+        title, data = _memo_data(conn, kind, source_id, target_id)
+    if not ai_enabled(cfg):
+        yield {"type": "error", "detail": "Ligue a IA nas configurações para gerar resumos."}
+        return
+    memo = {"type": "error", "detail": "A IA não devolveu texto."}
+    async for ev in stream_llm(cfg, MEMO_SYSTEM, f"{title}\n\nDados:\n{data}", "Resumo"):
+        if ev["type"] != "llm_done":
             yield ev
-
-    with db_session() as conn:
-        conn.execute("UPDATE citation_events SET explanation = ? WHERE id = ?", (final_text, event_id))
-
-    yield {
-        "type": "done",
-        "event_id": event_id,
-        "explanation": final_text,
-        "model_used": model_used,
-        "thoughts": thoughts,
-        "elapsed_ms": elapsed_ms(),
-    }
-
-
-def _prepare_memo_context(
-    conn: sqlite3.Connection,
-    kind: str,
-    source_thinker_id: int,
-    target_thinker_id: Optional[int] = None,
-    title: str = "",
-    focus_prompt: str = "",
-) -> Tuple[str, str, str, str, str]:
-    src = conn.execute("SELECT id, name FROM thinkers WHERE id = ?", (source_thinker_id,)).fetchone()
-    if not src:
-        raise ValueError("Source thinker not found")
-
-    if kind == "citation_memo" and target_thinker_id:
-        ledger = get_citation_ledger(conn, source_thinker_id, target_thinker_id)
-        tgt_name = ledger["target_name"]
-        memo_title = title.strip() or f"{src['name']} ↔ {tgt_name}: Engagement, Stance & Methodological Fault Line"
-        works_md = "\n".join(
-            f"- **{w['title']} ({w['year']})** [{w['depth'].upper()}, {w['events_count']} events in {w['texts_count']} texts]: {w['rationale']}"
-            for w in ledger["works_by_importance"][:6]
-        )
-        fallback = (
-            f"### Overview\nAcross **{ledger['total_texts']} held texts** ({ledger['total_events']} citation events), "
-            f"**{src['name']}** engages **{tgt_name}** with dominant stances: "
-            f"{', '.join(f'{k} ({v})' for k, v in ledger['stance_counts'].items())}.\n\n"
-            f"### Key Cited Works\n{works_md or '- No indexed works yet.'}\n\n"
-            f"### Reciprocity (`Cited back?`)\n"
-            f"{tgt_name} cites {src['name']} **{ledger['cited_back']['events']}×** across **{ledger['cited_back']['texts']}** held papers.\n\n"
-            f"### Positioning Takeaway\n"
-            f"Trace the shift in engagement depth across this lineage and verify primary passages directly in the citation ledger."
-        )
-        sys_p = "You are a scholarly citation-graph synthesizer in Stacks & The Referee. Output clean GitHub-Flavored Markdown with concise headings, bullet points, and KaTeX math (`$...$`) where helpful."
-        usr_p = f"Write a sharp, passage-grounded Citation Memo analyzing how {src['name']} cites and engages {tgt_name}.\nFocus: {focus_prompt or 'Intellectual trajectory, methodological disagreements, and theoretical/empirical fault lines.'}\nData:\n{fallback}"
-        ctx_detail = f"{ledger['total_events']} events across {ledger['total_texts']} held texts ({src['name']} → {tgt_name})"
-        return memo_title, sys_p, usr_p, fallback, ctx_detail
-
-    if kind == "shared_essay" and target_thinker_id:
-        sh = get_shared_universe(conn, source_thinker_id, target_thinker_id)
-        memo_title = title.strip() or f"Shared Citation Universe: {sh['thinker_a']['name']} ∩ {sh['thinker_b']['name']}"
-        top_shared = ", ".join(f"{p['name']} ({p['a_events']}|{p['b_events']})" for p in sh["shared_persons"][:8])
-        only_a = ", ".join(p["name"] for p in sh["only_a"][:5])
-        only_b = ", ".join(p["name"] for p in sh["only_b"][:5])
-        fallback = (
-            f"- **Jaccard Overlap**: **{sh['jaccard']['persons_pct']}%** shared cited authors ({sh['jaccard']['shared_persons_total']} in common) and **{sh['jaccard']['works_pct']}%** shared exact papers ({sh['jaccard']['shared_works_total']}).\n"
-            f"- **Direct Cross-Citation**: {sh['thinker_a']['name']} cites {sh['thinker_b']['name']} **{sh['cross_citations']['a_cites_b_events']}×**, while {sh['thinker_b']['name']} cites {sh['thinker_a']['name']} **{sh['cross_citations']['b_cites_a_events']}×**.\n"
-            f"- **Common Canon**: Anchored by {top_shared or 'minimal overlap'}.\n"
-            f"- **Asymmetric Flanks**: Only {sh['thinker_a']['name']} heavily cites *{only_a or 'none'}*; only {sh['thinker_b']['name']} heavily cites *{only_b or 'none'}*.\n"
-            f"- **Bridging Opportunity**: Connecting the two exclusive flanks surfaces literature neither tradition covers alone."
-        )
-        sys_p = "You synthesize comparative citation universes in Stacks & The Referee using crisp Markdown headings and grounded metrics."
-        usr_p = f"Synthesize the shared citation universe between {sh['thinker_a']['name']} and {sh['thinker_b']['name']}.\nMetrics:\n{fallback}"
-        ctx_detail = f"{sh['jaccard']['shared_persons_total']} shared authors ({sh['jaccard']['persons_pct']}% Jaccard)"
-        return memo_title, sys_p, usr_p, fallback, ctx_detail
-
-    uni = get_citation_universe(conn, source_thinker_id)
-    memo_title = title.strip() or f"{src['name']}'s Citation Universe: Core Anchors, Foils & Paradigm Trajectory"
-    top_p = "\n".join(
-        f"- **{n['name']}** ({n['events']}× across {n['texts_count']} texts, since {n['first_year']}, {n['deepest_engagement'].upper()}): {n['top_work_title']}"
-        for n in uni["nodes"][:8]
-    )
-    fallback = (
-        f"Synthesized across **{uni['summary']['texts_in_scope']} held papers** and **{uni['summary']['total_events']} citation events** "
-        f"({uni['summary']['year_min']}–{uni['summary']['year_max']}):\n\n{top_p}\n\n"
-        f"**Engagement Profile**: {uni['source_engagement']['counts']['central']} central, "
-        f"{uni['source_engagement']['counts']['substantive']} substantive, {uni['source_engagement']['counts']['supporting']} supporting works."
-    )
-    sys_p = "You synthesize a researcher's citation universe into crisp, grounded scholarly Markdown bullets."
-    usr_p = f"Write a concise Citation Universe Essay for {src['name']}.\nData:\n{fallback}"
-    ctx_detail = f"{uni['summary']['total_events']} events across {uni['summary']['texts_in_scope']} held works"
-    return memo_title, sys_p, usr_p, fallback, ctx_detail
-
-
-async def generate_memo_or_essay(
-    conn: sqlite3.Connection,
-    kind: str,
-    source_thinker_id: int,
-    target_thinker_id: Optional[int] = None,
-    title: str = "",
-    focus_prompt: str = "",
-) -> Dict[str, Any]:
-    memo_title, sys_p, usr_p, fallback, _ctx = _prepare_memo_context(
-        conn, kind, source_thinker_id, target_thinker_id, title, focus_prompt
-    )
-    content, model_used = await synthesize_with_llm(conn, sys_p, usr_p, fallback, thinking_level="medium")
-
-    now = datetime.now().strftime("%Y-%m-%d")
-    cur = conn.execute(
-        """INSERT INTO memos_essays (kind, source_thinker_id, target_thinker_id, title, content_markdown, versions_count, model_used, updated_at)
-           VALUES (?, ?, ?, ?, ?, 1, ?, ?)""",
-        (kind, source_thinker_id, target_thinker_id, memo_title, content, model_used, now),
-    )
-    return {
-        "id": int(cur.lastrowid),
-        "kind": kind,
-        "source_thinker_id": source_thinker_id,
-        "target_thinker_id": target_thinker_id,
-        "title": memo_title,
-        "content_markdown": content,
-        "model_used": model_used,
-        "updated_at": now,
-    }
-
-
-async def stream_generate_memo_or_essay(
-    kind: str,
-    source_thinker_id: int,
-    target_thinker_id: Optional[int] = None,
-    title: str = "",
-    focus_prompt: str = "",
-    cohort_member_id: Optional[int] = None,
-) -> AsyncIterator[Dict[str, Any]]:
-    t0 = time.monotonic()
-
-    def elapsed_ms() -> int:
-        return int((time.monotonic() - t0) * 1000)
-
-    label_map = {
-        "citation_memo": "Synthesize citation memo",
-        "shared_essay": "Synthesize shared universe essay",
-        "universe_essay": "Synthesize citation universe essay",
-    }
-    task_label = "Synthesize cohort pair dossier" if cohort_member_id else label_map.get(kind, "Synthesize scholarly memo")
-
-    yield {
-        "type": "step",
-        "id": "context",
-        "title": "Compile citation-graph ledger & metrics",
-        "status": "running",
-        "detail": "Aggregating passages, stances, and reciprocity…",
-        "elapsed_ms": elapsed_ms(),
-    }
-    with db_session() as conn:
-        try:
-            memo_title, sys_p, usr_p, fallback, ctx_detail = _prepare_memo_context(
-                conn, kind, source_thinker_id, target_thinker_id, title, focus_prompt
-            )
-            cfg = get_settings(conn)
-        except ValueError as e:
-            yield {"type": "error", "detail": str(e)}
-            return
-
-    yield {
-        "type": "step",
-        "id": "context",
-        "title": "Compile citation-graph ledger & metrics",
-        "status": "done",
-        "detail": ctx_detail,
-        "elapsed_ms": elapsed_ms(),
-    }
-
-    content = fallback
-    model_used = "deterministic-engine"
-    thoughts = ""
-    async for ev in stream_with_llm(
-        cfg,
-        sys_p,
-        usr_p,
-        fallback,
-        thinking_level="medium",
-        timeout_seconds=105,
-        task_label=task_label,
-    ):
-        if ev.get("type") == "llm_done":
-            content = str(ev.get("text") or fallback)
-            model_used = str(ev.get("model_used") or "deterministic-engine")
-            thoughts = str(ev.get("thoughts") or "")
-        else:
-            yield ev
-
-    now = datetime.now().strftime("%Y-%m-%d")
-    with db_session() as conn:
-        cur = conn.execute(
-            """INSERT INTO memos_essays (kind, source_thinker_id, target_thinker_id, title, content_markdown, versions_count, model_used, updated_at)
-               VALUES (?, ?, ?, ?, ?, 1, ?, ?)""",
-            (kind, source_thinker_id, target_thinker_id, memo_title, content, model_used, now),
-        )
-        memo_obj = {
-            "id": int(cur.lastrowid),
-            "kind": kind,
-            "source_thinker_id": source_thinker_id,
-            "target_thinker_id": target_thinker_id,
-            "title": memo_title,
-            "content_markdown": content,
-            "model_used": model_used,
-            "updated_at": now,
-        }
-        if cohort_member_id is not None:
-            conn.execute(
-                "UPDATE cohort_members SET dossier_status = 'done', dossier_markdown = ? WHERE id = ?",
-                (content, cohort_member_id),
-            )
-
-    yield {
-        "type": "done",
-        "memo": memo_obj,
-        "member_id": cohort_member_id,
-        "dossier_status": "done" if cohort_member_id is not None else None,
-        "dossier_markdown": content if cohort_member_id is not None else None,
-        "model_used": model_used,
-        "thoughts": thoughts,
-        "elapsed_ms": elapsed_ms(),
-    }
+        elif ev["text"]:
+            row = (kind, source_id, target_id, title, ev["text"], ev["model_used"], datetime.now().strftime("%Y-%m-%d"))
+            with db_session() as conn:
+                conn.execute(
+                    """INSERT INTO memos_essays (kind, source_thinker_id, target_thinker_id, title, content_markdown, model_used, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    row,
+                )
+            memo = {"type": "done", "title": title, "content_markdown": ev["text"], "model_used": ev["model_used"]}
+    yield memo

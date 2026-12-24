@@ -1,73 +1,63 @@
-# Stacks & The Referee — Citation-Graph Scholarly Research Workbench
+# Cotejo
 
-An open-source scholarly research workbench inspired by **Evgeny Morozov's Stacks + The Referee** methodology for deep citation-graph analysis, shared-canon comparison, multi-entity bridging discovery, cohort audits, claim verification, and rapid hypothesis falsification.
+Bancada de leitura e análise de citações para quem pesquisa em história. Lê os livros e artigos do seu acervo, extrai quem cada um cita, em que página e com que trecho, e ajuda a transformar isso em argumento. Roda no seu computador, e a interface é em português.
 
-## Core Modules
+*A local-only workbench for reading and citation analysis, made for historians: it extracts footnote, author-date and numeric citations from PDFs and EPUBs, without AI, and maps who cites whom. The interface is in Portuguese.*
 
-- **Citation Universe (`PolarUniverseChart`) & Shared Canon (`A ∩ B`):** D3 polar and split-circle log-ratio diagrams with 2D bounding-box collision-free label placement, depth-of-engagement & citation-stance encoding, chronological timelines, and atomic quote-level Citation Ledgers.
-- **The Referee — Schools of Thought & Cross-Entity Bridging (`School A × School B`):** Nested hierarchy of intellectual schools & sub-schools (`+N sub` descendant cones), per-thinker corpus coverage audits (`Works %`, `Citations %`, held gaps), and multi-school/multi-thinker/venue/topic cross-examination (`Distribution`, `Balance %`, `Relev.`, `MinW`, `Think.`, `Wrks`, side-by-side School Attribution Cards, thinker-level `Coverage Matrix`, and live OpenAlex 250M+ external bridging discovery).
-- **Cohorts & School Audits:** Test any intellectual tradition, school, or debate against an author's citation ledger — distinguishing engaged sources from uncited blind spots — with pair dossiers and synthesis memos.
-- **Hypothesis Falsification Lab & Claim Re-Reader:** Kill-switch ledger and passage-level claim auditor designed to stress-test arguments against held primary texts and surface counter-evidence early.
-- **Manuscript & Related-Work Studio:** Claim-to-evidence coverage matrix, citation blind-spot detector, adversarial review checklist, and verified LaTeX/BibTeX export.
-- **Live-Streaming Research Agent (`POST /api/chat/stream`):**
-  - Real-time SSE progress card with aggregated web-verification counters, bounded timeouts, elapsed timers, early interactive paper cards (`+ Save to Graph`), self-hosted **KaTeX** LaTeX math (`$...$` / `$$...$$` / `\(...\)` / `\[...\]`), and **1-click inline citation PDF preview** (`\cite{bib_key}`, `arXiv:XXXX.XXXXX`, `DOI:...`, and paper/bridging cards via an SSRF-hardened same-origin PDF proxy drawer).
-  - Multi-angle query planner + CS/scholarly OpenAlex (`relevance_score:desc`) + arXiv retrieval with global Prompt-Anchor & modality-aware reranking.
-  - Runs sandboxed headless synthesis (`agy -p --output-format stream-json`, `--disable-slash-commands`, review permissions enforced) with optional Python SDK or deterministic graph-only mode.
+- **Biblioteca:** obras, autores e conjuntos de leitura. Importa coleções do Zotero, PDF, BibTeX e referências do OpenAlex.
+- **Leitor:** o PDF ou o EPUB com cada citação marcada no texto, ao lado da nota e dos destaques do Zotero. Ali se confirma, corrige ou cria uma citação, e se destaca e codifica o texto.
+- **Códigos:** os temas que você dá aos destaques, com cores e memorandos.
+- **Mapas:** quem cita quem, comparação entre autores, linha do tempo, correntes historiográficas, vocabulário e fontes primárias.
+- **Dissertação:** perguntas ao acervo, lacunas, fichamento em `.docx`, hipóteses com trechos a favor e contra, conferência de citações e referências (ABNT) e uma visão de todos os capítulos juntos.
 
-## Zero-Trust Architecture (4-Layer Defense in Depth)
+## Antes de usar
 
-1. **Cloudflare Access Edge:** Self-hosted Access application restricted to a single human identity provider account (no OTP, no service tokens, no bypass rules).
-2. **Cloudflare Edge Gateway Worker (`cloudflare-worker/src/gateway.ts`):** `workers_dev: false`, `preview_urls: false`. Fails closed (`HTTP 503`) when `ACCESS_AUD` is unset, cryptographically verifies RS256 `Cf-Access-Jwt-Assertion` on every route (HTML, JS/CSS, API, SSE), enforces Same-Origin CSRF (`403`) & payload ceilings (`413`), injects a 256-bit `GATEWAY_SECRET`, and forwards only verified traffic over a private **Cloudflare Workers VPC Service**.
-3. **Private Cloudflare Tunnel → Hardened Local FastAPI (`127.0.0.1:8000`):** Zero open inbound firewall ports. FastAPI independently re-verifies BOTH `X-Stacks-Gateway-Secret` and `Cf-Access-Jwt-Assertion` RS256 JWT + Same-Origin CSRF + strict CSP + SSRF academic host allowlist (`api.openalex.org`, `export.arxiv.org`, `api.semanticscholar.org`).
-4. **Sandboxed Agent Execution:** Executes inside an isolated empty sandbox directory (`backend/data/agy_sandbox`) with slash commands disabled and write/shell review permissions preserved.
+É um projeto pessoal, feito para uma pesquisa e publicado como está. As citações são extraídas por regras e **contêm erros**: confira no Leitor antes de citar.
 
-## Quick Start
+Só foi testado no Windows, com o Zotero 10.
 
-### 1. Local Development (Loopback Only)
-```powershell
-# Build frontend (self-hosted Inter Variable + JetBrains Mono Variable)
-cd frontend
-bun install
-bun run build
+## Instalar e abrir
 
-# Run FastAPI backend locally
-cd ..\backend
-uv sync
-$env:STACKS_REQUIRE_CF_ACCESS = "0"
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-Open `http://127.0.0.1:8000/`.
-
-### 2. Zero-Trust Public Deployment (Cloudflare Access + Workers VPC Tunnel)
-1. Copy `.env.public.example` → `.env.public` (gitignored) and configure `ACCESS_AUD`, `ACCESS_TEAM_DOMAIN`, `ALLOWED_EMAIL`, `ALLOWED_ORIGINS`, `STACKS_GATEWAY_SECRET`, `CLOUDFLARE_TUNNEL_ID`, and `OPENALEX_EMAIL`.
-2. Copy `cloudflare-worker/wrangler.example.jsonc` → `cloudflare-worker/wrangler.jsonc` (gitignored) and configure your domain routes, VPC service ID, and Access variables.
-3. Upload the shared gateway secret and deploy the Edge Worker:
-   ```powershell
-   cd cloudflare-worker
-   bun install
-   bunx wrangler secret put GATEWAY_SECRET
-   bunx wrangler deploy
-   ```
-4. Build the frontend for your mount path (e.g., `VITE_BASE_PATH='/archive/research/' bun run build`) and launch the hardened origin + tunnel:
-   ```powershell
-   .\start-public-tunnel.ps1
-   ```
-
-## Verification & Security Test Suites
+Você precisa do [uv](https://docs.astral.sh/uv/), para o Python, e do [bun](https://bun.sh/), para a interface. Baixe o projeto e, no PowerShell, na pasta dele:
 
 ```powershell
-# Backend: RS256 Access JWT, Gateway Secret, CSRF, SSRF, reranker hygiene & citation engines
-cd backend
-$env:STACKS_DISABLE_AGY_CLI_IN_TESTS = "1"
-uv run python -m unittest tests/test_security_and_agent.py -v
-uv run python verify_engines.py
-
-# Edge Gateway Worker: TypeScript check + cryptographic JWT/CSRF/mount security tests
-cd ..\cloudflare-worker
-bun run typecheck
-bun test
-
-# Repository cleanliness audit (verifies zero leaked secrets/PII in tracked files)
-cd ..
-python scripts/check_clean_repo.py
+.\start.ps1
 ```
+
+Na primeira vez, o programa instala o que falta e monta a interface. Depois, abra http://127.0.0.1:8000/. Se o Windows não deixar rodar o arquivo, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
+
+Para abrir com um clique, faça um atalho para `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<pasta do projeto>\abrir.ps1"`.
+
+O acervo começa vazio e fica em `data\meu_acervo.db`. Para usar outro: `.\start.ps1 -DbName outro.db`. Quando uma versão nova muda o formato do banco, uma cópia do anterior vai antes para `data\backups`.
+
+## Seus dados
+
+- **O programa só atende neste computador.** Suas obras, notas e capítulos não saem dele. A única consulta à internet é a importação pelo OpenAlex, quando você pede.
+- **Zotero:** o programa lê os arquivos onde estão e nunca mexe neles nem no banco do Zotero. A única coisa que ele muda lá são os destaques que você faz, altera ou codifica no Leitor, e quem grava é o próprio Zotero, depois de pedir sua permissão.
+- **Inteligência artificial:** vem desligada e nada depende dela. Em Configurações dá para ligar um modelo local do [Ollama](https://ollama.com/).
+
+## O que não funciona sozinho
+
+Duas telas dependem de outros programas do autor, que ainda não foram publicados. Sem eles, elas avisam que não os encontraram, e o resto funciona normalmente:
+
+- **MAXQDA**, que leva obras codificadas para um projeto do MAXQDA;
+- **Tablet**, que manda obras para um leitor de Android.
+
+## Origem e créditos
+
+- O código partiu de [qqap/stacks-referee](https://github.com/qqap/stacks-referee), sob licença MIT, e ainda usa parte dele. Os primeiros commits deste repositório são os do projeto original.
+- A ideia vem do Stacks e do The Referee, de Evgeny Morozov, que não tem relação com este projeto.
+- Foi desenvolvido com o [Claude Code](https://claude.com/claude-code).
+
+## Licença
+
+[AGPL-3.0](LICENSE): você pode usar, mudar e distribuir, desde que mantenha o código aberto sob a mesma licença. A leitura de PDF usa o [PyMuPDF](https://github.com/pymupdf/PyMuPDF), também AGPL. As partes que vêm do projeto original continuam sob a [licença MIT](LICENSES/MIT-stacks-referee.txt) do seu autor.
+
+## Para desenvolver
+
+```powershell
+cd backend; uv run python -m unittest        # testes, em uma pasta temporária
+cd frontend; bun run dev                     # interface na porta 5173, com o servidor aberto na 8000
+```
+
+A organização do código está em [CLAUDE.md](CLAUDE.md).

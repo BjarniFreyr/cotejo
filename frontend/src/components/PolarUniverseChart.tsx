@@ -1,55 +1,54 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
-import { DEPTH_COLORS, STANCE_COLORS, UniverseNode } from '../types';
+import { DEPTHS, STANCES, UniverseNode, yearLabel } from '../types';
+import { saveSvg } from '../ui';
 
 interface Props {
-  thinkerName: string;
-  textsInScope: number;
-  totalPersons: number;
-  yearMin: number;
-  yearMax: number;
+  author: string;
+  texts: number;
+  total: number;
   nodes: UniverseNode[];
-  onSelectNode: (node: UniverseNode) => void;
   selectedKey?: string | null;
+  onSelect: (node: UniverseNode) => void;
 }
 
-export const PolarUniverseChart: React.FC<Props> = ({
-  thinkerName,
-  textsInScope,
-  totalPersons,
-  yearMin,
-  yearMax,
-  nodes,
-  onSelectNode,
-  selectedKey,
-}) => {
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const [colorMode, setColorMode] = useState<'depth' | 'stance'>('depth');
-  const [namesCap, setNamesCap] = useState<number>(40);
-  const [zoomLevel, setZoomLevel] = useState<number>(1);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [dragging, setDragging] = useState(false);
-  const dragStart = useRef<{ x: number; y: number; px: number; py: number }>({ x: 0, y: 0, px: 0, py: 0 });
+const W = 1080;
+const H = 720;
+const CX = W / 2 + 10;
+const CY = H / 2 + 6;
+const INNER_R = 64;
+const OUTER_R = 296;
+/** The table beside the chart lists them all; more circles than this overlap. */
+const MAX_CIRCLES = 45;
+const LEGENDS = {
+  depth: ['central', 'substantive', 'supporting', 'passing'].map((k) => [DEPTHS[k].label, DEPTHS[k].color]),
+  stance: ['builds_on', 'criticizes', 'evidence', 'cites'].map((k) => [k === 'cites' ? 'Cita ou compara' : STANCES[k].label, STANCES[k].color]),
+};
+
+const subLabel = (n: UniverseNode) => (n.texts_count > 1 ? `${n.events}× em ${n.texts_count} obras` : `${n.events}×`);
+
+/** Whom an author cites: area = citations, distance to the centre = in how many works, clockwise = when first cited. */
+export function PolarUniverseChart({ author, texts, total, nodes: all, selectedKey, onSelect }: Props) {
+  const nodes = useMemo(() => all.slice(0, MAX_CIRCLES), [all]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [colorBy, setColorBy] = useState<'depth' | 'stance'>('depth');
+  const [names, setNames] = useState(25);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState<UniverseNode | null>(null);
-  const [figureOnly, setFigureOnly] = useState(false);
+  const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const surname = author.split(' ').slice(-1)[0];
 
-  const W = 1080;
-  const H = 720;
-  const CX = W / 2 + 10;
-  const CY = H / 2 + 6;
-  const INNER_R = 64;
-  const OUTER_R = 232;
-
+  const zoomBy = (d: number) => setZoom((z) => Math.min(2.5, Math.max(0.6, z + d)));
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'f' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
-        setFigureOnly((v) => !v);
-      } else if (e.key === 'Escape') {
-        setFigureOnly(false);
-      }
+    // React listens to the wheel passively, which would let the page scroll along.
+    const svg = svgRef.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 0.1 : -0.1);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
   }, []);
 
   const layout = useMemo(() => {
@@ -58,14 +57,14 @@ export const PolarUniverseChart: React.FC<Props> = ({
     const maxEvents = Math.max(2, ...nodes.map((n) => n.events));
 
     const rRadius = (events: number) => 6.5 + Math.sqrt(events / maxEvents) * 20;
-    // Nearer center = cited in MORE of the texts (exact Morozov radial grammar)
+    // Nearer center = cited in MORE of the texts 
     const distForTexts = (t: number) => {
       const ratio = Math.log(t + 0.5) / Math.log(maxTexts + 0.5);
       return OUTER_R - ratio * (OUTER_R - (INNER_R + 28));
     };
 
     // Group nodes by first_year and allocate angular wedges proportional to density
-    // so dense years (e.g. 2024) fan out gracefully clockwise with zero clumping!
+    // so that dense years fan out clockwise
     const sortedByYear = [...nodes].sort((a, b) => a.first_year - b.first_year || b.events - a.events);
     const totalCount = sortedByYear.length;
     const angleMap = new Map<string, number>();
@@ -97,7 +96,7 @@ export const PolarUniverseChart: React.FC<Props> = ({
       .forceSimulation(simNodes as any)
       .force('x', d3.forceX((d: any) => d.targetX).strength(0.5))
       .force('y', d3.forceY((d: any) => d.targetY).strength(0.5))
-      .force('collide', d3.forceCollide((d: any) => d.r + 16).iterations(8))
+      .force('collide', d3.forceCollide((d: any) => d.r + 10).iterations(8))
       .stop();
 
     for (let i = 0; i < 200; i++) {
@@ -118,7 +117,7 @@ export const PolarUniverseChart: React.FC<Props> = ({
       }
     }
 
-    const distinctYears = Array.from(yearFirstAngle.keys()).sort((a, b) => a - b);
+    const distinctYears = Array.from(yearFirstAngle.keys()).filter(Boolean).sort((a, b) => a - b);
     const yearTicks = distinctYears.map((yr) => {
       const ang = ((yearFirstAngle.get(yr) || 0) + (yearLastAngle.get(yr) || 0)) / 2;
       return {
@@ -137,7 +136,7 @@ export const PolarUniverseChart: React.FC<Props> = ({
     type Box = { x1: number; y1: number; x2: number; y2: number };
     const occupied: Box[] = [
       // Top-left title block
-      { x1: 12, y1: 10, x2: 330, y2: 88 },
+      { x1: 12, y1: 10, x2: 330, y2: 64 },
       // Bottom-left legend block
       { x1: 12, y1: H - 96, x2: 380, y2: H - 4 },
       // Center anchor circle
@@ -166,7 +165,7 @@ export const PolarUniverseChart: React.FC<Props> = ({
     const withLabels = sortedForLabels.map((n: any) => {
       const showSub = n.events >= 14 || n.origIdx < 5;
       const charW = n.origIdx < 6 ? 6.8 : 6.2;
-      const subText = `${n.events}× in ${n.texts_count} ${n.texts_count === 1 ? 'text' : 'texts'} · since ${n.first_year}`;
+      const subText = subLabel(n);
       const labelW = Math.max(n.name.length * charW, showSub ? subText.length * 5.0 : 0) + 10;
       const labelH = showSub ? 28 : 16;
 
@@ -227,255 +226,91 @@ export const PolarUniverseChart: React.FC<Props> = ({
     });
 
     const ringLevels = Array.from(new Set([1, 2, Math.min(5, maxTexts), maxTexts]))
-      .filter((v) => v <= maxTexts)
+      .filter((v) => v <= Math.max(...nodes.map((n) => n.texts_count)))
       .sort((a, b) => a - b);
     const rings = ringLevels.map((lvl) => ({
-      label: lvl === 1 ? '1 text' : `${lvl} texts`,
+      label: lvl === 1 ? '1 obra' : `${lvl} obras`,
       r: distForTexts(lvl),
     }));
 
     return { placed: withLabels, rings, yearTicks };
-  }, [nodes, yearMin, yearMax]);
+  }, [nodes]);
 
-  const fillForNode = (n: UniverseNode) => {
-    if (colorMode === 'stance') {
-      return STANCE_COLORS[n.dominant_stance] || '#64748b';
-    }
-    return DEPTH_COLORS[n.deepest_engagement] || '#385587';
-  };
+  const fill = (n: UniverseNode) =>
+    colorBy === 'stance' ? (STANCES[n.dominant_stance] ?? STANCES.cites).color : (DEPTHS[n.deepest_engagement] ?? DEPTHS.undetermined).color;
 
-  const exportSVG = () => {
-    if (!svgRef.current) return;
-    const xml = new XMLSerializer().serializeToString(svgRef.current);
-    const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `stacks-universe-${thinkerName.toLowerCase().replace(/\s+/g, '-')}.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const exportPNG = () => {
-    if (!svgRef.current) return;
-    const xml = new XMLSerializer().serializeToString(svgRef.current);
-    const img = new Image();
-    const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = W * 2;
-      canvas.height = H * 2;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#0e1014';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.scale(2, 2);
-        ctx.drawImage(img, 0, 0);
-        const pngUrl = canvas.toDataURL('image/png');
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = `stacks-universe-${thinkerName.toLowerCase().replace(/\s+/g, '-')}.png`;
-        a.click();
-      }
-      URL.revokeObjectURL(url);
-    };
-    img.src = url;
-  };
-
-  const content = (
-    <div className={`relative bg-[#11141a] border border-[#232834] rounded-lg overflow-hidden ${figureOnly ? 'fixed inset-4 z-50 flex flex-col' : ''}`}>
-      {/* Control strip matching media_0.jpg */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[#1f2430] text-[11px] text-[#8b94a6] bg-[#13161d]">
-        <span>Hover a circle for its card · click it for every citation · scroll or +/− to zoom, drag to move</span>
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5">
-            <span>Colour</span>
-            <select
-              value={colorMode}
-              onChange={(e) => setColorMode(e.target.value as 'depth' | 'stance')}
-              className="bg-[#1b202b] border border-[#2d3444] text-[#e4e7ec] rounded px-2 py-0.5 text-[11px]"
-            >
-              <option value="depth">depth of engagement</option>
-              <option value="stance">citation stance</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5">
-            <span>Names</span>
-            <select
-              value={namesCap}
-              onChange={(e) => setNamesCap(Number(e.target.value))}
-              className="bg-[#1b202b] border border-[#2d3444] text-[#e4e7ec] rounded px-1.5 py-0.5 text-[11px]"
-            >
-              <option value={15}>15</option>
-              <option value={40}>40</option>
-              <option value={80}>All</option>
-            </select>
-          </label>
-          <div className="flex items-center border border-[#2d3444] rounded overflow-hidden">
-            <button onClick={() => setZoomLevel((z) => Math.max(0.65, +(z - 0.15).toFixed(2)))} className="px-2 py-0.5 bg-[#1b202b] hover:bg-[#252c3b] text-[#d0d6e2]">−</button>
-            <button onClick={() => setZoomLevel((z) => Math.min(2.2, +(z + 0.15).toFixed(2)))} className="px-2 py-0.5 bg-[#1b202b] hover:bg-[#252c3b] text-[#d0d6e2] border-l border-[#2d3444]">+</button>
-            <button onClick={() => { setZoomLevel(1); setPan({ x: 0, y: 0 }); }} className="px-2 py-0.5 bg-[#1b202b] hover:bg-[#252c3b] text-[#d0d6e2] border-l border-[#2d3444]">Fit</button>
-          </div>
-          <button
-            onClick={() => setFigureOnly((v) => !v)}
-            className={`px-2 py-0.5 rounded border ${figureOnly ? 'bg-[#4f95ff]/20 border-[#4f95ff] text-[#7ab3ff]' : 'bg-[#1b202b] border-[#2d3444] text-[#d0d6e2] hover:bg-[#252c3b]'}`}
-          >
-            {figureOnly ? 'Exit Figure' : 'Figure'}
-          </button>
-          <button onClick={exportPNG} className="px-2 py-0.5 rounded bg-[#1b202b] border border-[#2d3444] text-[#d0d6e2] hover:bg-[#252c3b]">
-            Save PNG
-          </button>
-          <button onClick={exportSVG} className="px-2 py-0.5 rounded bg-[#1b202b] border border-[#2d3444] text-[#d0d6e2] hover:bg-[#252c3b]">
-            SVG
-          </button>
-        </div>
+  return (
+    <div className="card overflow-hidden">
+      <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-line text-xs text-muted">
+        <label>
+          Cor{' '}
+          <select className="input" value={colorBy} onChange={(e) => setColorBy(e.target.value as 'depth' | 'stance')}>
+            <option value="depth">peso da citação</option>
+            <option value="stance">atitude predominante</option>
+          </select>
+        </label>
+        <label>
+          Nomes{' '}
+          <select className="input" value={names} onChange={(e) => setNames(Number(e.target.value))}>
+            <option value={10}>10</option>
+            <option value={25}>25</option>
+            <option value={999}>todos</option>
+          </select>
+        </label>
+        <span className="ml-auto flex gap-1">
+          <button className="btn" aria-label="Afastar" onClick={() => zoomBy(-0.15)}>−</button>
+          <button className="btn" aria-label="Aproximar" onClick={() => zoomBy(0.15)}>+</button>
+          <button className="btn" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Ajustar</button>
+          <button className="btn" onClick={() => saveSvg(svgRef.current!, `quem-${author}-cita`)}>Salvar SVG</button>
+        </span>
       </div>
 
-      {/* Main SVG Polar Canvas */}
-      <div
-        className={`relative select-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'} ${figureOnly ? 'flex-1' : ''}`}
-        onWheel={(e) => {
-          e.preventDefault();
-          const delta = e.deltaY < 0 ? 0.1 : -0.1;
-          setZoomLevel((z) => Math.max(0.65, Math.min(2.2, +(z + delta).toFixed(2))));
-        }}
-        onMouseDown={(e) => {
-          setDragging(true);
-          dragStart.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
-        }}
+      <div className="relative select-none cursor-grab active:cursor-grabbing"
+        onMouseDown={(e) => (drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y })}
         onMouseMove={(e) => {
-          if (!dragging) return;
-          setPan({
-            x: dragStart.current.px + (e.clientX - dragStart.current.x),
-            y: dragStart.current.py + (e.clientY - dragStart.current.y),
-          });
+          const d = drag.current;
+          if (d) setPan({ x: d.px + e.clientX - d.x, y: d.py + e.clientY - d.y });
         }}
-        onMouseUp={() => setDragging(false)}
-        onMouseLeave={() => setDragging(false)}
+        onMouseUp={() => (drag.current = null)}
+        onMouseLeave={() => (drag.current = null)}
       >
-        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[590px] block bg-[#11141a]">
-          {/* Title overlay inside SVG so exported PNG/SVG looks publication-ready */}
-          <text x={24} y={34} fill="#eef1f7" fontSize="19" fontWeight="600" fontFamily="Newsreader, Georgia, serif">
-            Whom {thinkerName} cites
-          </text>
-          <text x={24} y={53} fill="#8b94a6" fontSize="11.5">
-            {textsInScope} texts, {yearMin}–{yearMax} · {totalPersons} researchers cited
-          </text>
-          <text x={24} y={69} fill="#6b7487" fontSize="11">
-            shown: the {nodes.length} leading by {colorMode === 'depth' ? 'depth of engagement' : 'citation stance'}
-          </text>
-
-          <g transform={`translate(${pan.x}, ${pan.y}) translate(${CX}, ${CY}) scale(${zoomLevel}) translate(${-CX}, ${-CY})`}>
-            {/* Concentric breadth rings */}
-            {layout.rings.map((ring, idx) => (
-              <g key={idx}>
-                <circle
-                  cx={CX}
-                  cy={CY}
-                  r={ring.r}
-                  fill="none"
-                  stroke="#242b38"
-                  strokeWidth={idx === layout.rings.length - 1 ? 1.1 : 0.85}
-                  strokeDasharray={idx === layout.rings.length - 1 ? undefined : '3 4'}
-                />
-                <text x={CX} y={CY - ring.r + 12} textAnchor="middle" fill="#636c7e" fontSize="9.5">
-                  {ring.label}
-                </text>
+        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[72vh] block" fontFamily="Inter Variable, sans-serif">
+          <rect width={W} height={H} fill="#11141a" />
+          <g transform={`translate(${pan.x + CX}, ${pan.y + CY}) scale(${zoom}) translate(${-CX}, ${-CY})`}>
+            {layout.rings.map((ring) => (
+              <g key={ring.label}>
+                <circle cx={CX} cy={CY} r={ring.r} fill="none" stroke="#242b38" />
+                <text x={CX} y={CY - ring.r + 12} textAnchor="middle" fill="#7c8599" fontSize="9.5">{ring.label}</text>
               </g>
             ))}
-
-            {/* Perimeter chronological year ticks */}
             {layout.yearTicks.map((t) => (
               <g key={t.year}>
-                <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="#363f52" strokeWidth={1} />
-                <text x={t.lx} y={t.ly + 3} textAnchor="middle" fill="#7c8599" fontSize="10" className="tabular-nums">
-                  {t.year}
-                </text>
+                <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="#363f52" />
+                <text x={t.lx} y={t.ly + 3} textAnchor="middle" fill="#7c8599" fontSize="10">{t.year}</text>
               </g>
             ))}
+            <circle cx={CX} cy={CY} r={INNER_R} fill="#1a202c" stroke="#2d3546" />
+            <text x={CX} y={CY - 2} textAnchor="middle" fill="#f1f4f9" fontSize="14.5" fontWeight="600">{surname}</text>
+            <text x={CX} y={CY + 15} textAnchor="middle" fill="#8b94a6" fontSize="10.5">{texts} {texts === 1 ? 'obra' : 'obras'}</text>
 
-            {/* Center thinker anchor circle */}
-            <circle cx={CX} cy={CY} r={INNER_R} fill="#161b24" stroke="#2d3546" strokeWidth={1.2} />
-            <circle cx={CX} cy={CY} r={INNER_R - 7} fill="#1a202c" stroke="#272f40" strokeWidth={1} />
-            <text x={CX} y={CY - 4} textAnchor="middle" fill="#f1f4f9" fontSize="14.5" fontWeight="600">
-              {thinkerName.split(' ').slice(-1)[0]}
-            </text>
-            <text x={CX} y={CY + 14} textAnchor="middle" fill="#8b94a6" fontSize="10.5">
-              {textsInScope} texts
-            </text>
-
-            {/* Bubble nodes */}
             {layout.placed.map((n: any) => {
-              const isSelected = selectedKey === n.key;
-              const isHover = hovered?.key === n.key;
-              const fill = fillForNode(n);
-              const showLabel = n.origIdx < namesCap || isHover || isSelected;
+              const active = selectedKey === n.key || hovered?.key === n.key;
+              const labelled = n.origIdx < names || active;
               const anchor = n.isRight ? 'start' : 'end';
-              const showLeader = n.leaderDist > 14;
-
               return (
-                <g
-                  key={n.key}
-                  className="cursor-pointer transition-opacity"
-                  onMouseEnter={() => setHovered(n)}
-                  onMouseLeave={() => setHovered((cur) => (cur?.key === n.key ? null : cur))}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectNode(n);
-                  }}
+                <g key={n.key} className="cursor-pointer" tabIndex={0} role="button" aria-label={`${n.name}, ${n.events} citações`}
+                  onMouseEnter={() => setHovered(n)} onMouseLeave={() => setHovered(null)}
+                  onFocus={() => setHovered(n)} onBlur={() => setHovered(null)}
+                  onClick={() => onSelect(n)} onKeyDown={(e) => e.key === 'Enter' && onSelect(n)}
                 >
-                  {showLabel && showLeader && (
-                    <line
-                      x1={n.edgeX}
-                      y1={n.edgeY}
-                      x2={n.lx + (n.isRight ? -3 : 3)}
-                      y2={n.ly}
-                      stroke={isHover || isSelected ? '#7ab3ff' : '#434f68'}
-                      strokeWidth={isHover || isSelected ? 1.2 : 0.85}
-                      pointerEvents="none"
-                    />
+                  {labelled && n.leaderDist > 14 && (
+                    <line x1={n.edgeX} y1={n.edgeY} x2={n.lx + (n.isRight ? -3 : 3)} y2={n.ly} stroke={active ? '#7ab3ff' : '#434f68'} />
                   )}
-                  <circle
-                    cx={n.x}
-                    cy={n.y}
-                    r={n.r}
-                    fill={fill}
-                    fillOpacity={isHover || isSelected ? 0.98 : 0.88}
-                    stroke={isSelected ? '#ffffff' : isHover ? '#93c5fd' : '#0e1014'}
-                    strokeWidth={isSelected ? 2.2 : isHover ? 1.8 : 1.1}
-                  />
-                  {showLabel && (
-                    <g pointerEvents="none">
-                      <text
-                        x={n.lx}
-                        y={n.ly + (n.showSub ? -1 : 3.5)}
-                        textAnchor={anchor}
-                        fill={isHover || isSelected ? '#ffffff' : '#e2e7f0'}
-                        fontSize={n.origIdx < 6 ? '11.5' : '10.2'}
-                        fontWeight={n.origIdx < 6 ? '600' : '500'}
-                        paintOrder="stroke"
-                        stroke="#11141a"
-                        strokeWidth={3}
-                        strokeLinejoin="round"
-                      >
-                        {n.name}
-                      </text>
-                      {n.showSub && (
-                        <text
-                          x={n.lx}
-                          y={n.ly + 11}
-                          textAnchor={anchor}
-                          fill="#8a95ab"
-                          fontSize="9"
-                          className="tabular-nums"
-                          paintOrder="stroke"
-                          stroke="#11141a"
-                          strokeWidth={2.5}
-                        >
-                          {n.events}× in {n.texts_count} {n.texts_count === 1 ? 'text' : 'texts'} · since {n.first_year}
-                        </text>
-                      )}
+                  <circle cx={n.x} cy={n.y} r={n.r} fill={fill(n)} stroke={active ? '#ffffff' : '#11141a'} strokeWidth={2} />
+                  {labelled && (
+                    <g pointerEvents="none" textAnchor={anchor} paintOrder="stroke" stroke="#11141a" strokeWidth={3} strokeLinejoin="round">
+                      <text x={n.lx} y={n.ly + (n.showSub ? -1 : 3.5)} fill="#e2e7f0" fontSize={n.origIdx < 6 ? 11.5 : 10.2} fontWeight={n.origIdx < 6 ? 600 : 500}>{n.name}</text>
+                      {n.showSub && <text x={n.lx} y={n.ly + 11} fill="#8a95ab" fontSize="9">{subLabel(n)}</text>}
                     </g>
                   )}
                 </g>
@@ -483,89 +318,35 @@ export const PolarUniverseChart: React.FC<Props> = ({
             })}
           </g>
 
-          {/* Legend bottom-left matching media_0.jpg */}
-          <g transform={`translate(24, ${H - 82})`}>
-            <circle cx={8} cy={12} r={6} fill="none" stroke="#647084" strokeWidth={1} />
-            <text x={18} y={16} fill="#8b94a6" fontSize="9.5">5</text>
-            <circle cx={40} cy={12} r={10} fill="none" stroke="#647084" strokeWidth={1} />
-            <text x={55} y={16} fill="#8b94a6" fontSize="9.5">15</text>
-            <circle cx={82} cy={12} r={14} fill="none" stroke="#647084" strokeWidth={1} />
-            <text x={101} y={16} fill="#8b94a6" fontSize="9.5">30+ citations (area of circle)</text>
-
-            <text x={0} y={38} fill="#7e889b" fontSize="9.5">
-              {colorMode === 'depth'
-                ? 'colour = deepest engagement with any one work of the researcher'
-                : 'colour = dominant citation stance across held texts'}
-            </text>
-
-            {colorMode === 'depth' ? (
-              <g transform="translate(0, 52)">
-                {[
-                  ['Central', DEPTH_COLORS.central],
-                  ['Substantive', DEPTH_COLORS.substantive],
-                  ['Supporting', DEPTH_COLORS.supporting],
-                  ['Passing', DEPTH_COLORS.passing],
-                ].map(([label, col], i) => (
-                  <g key={label} transform={`translate(${i * 84}, 0)`}>
-                    <circle cx={5} cy={-3} r={4.5} fill={col} />
-                    <text x={14} y={0} fill="#9aa3b5" fontSize="9.5">{label}</text>
-                  </g>
-                ))}
+          <text x={24} y={34} fill="#eef1f7" fontSize="19" fontWeight="600" fontFamily="Georgia, serif">Quem {author} cita</text>
+          <text x={24} y={53} fill="#8b94a6" fontSize="11.5">
+            {nodes.length < total ? `os ${nodes.length} principais de ${total} autores e fontes` : `${total} autores e fontes`}
+          </text>
+          <g transform={`translate(24, ${H - 50})`}>
+            {LEGENDS[colorBy].map(([label, color], i) => (
+              <g key={label} transform={`translate(${i * 100}, 0)`}>
+                <circle cx={5} cy={-3} r={5} fill={color} />
+                <text x={15} fill="#9aa3b5" fontSize="10.5">{label}</text>
               </g>
-            ) : (
-              <g transform="translate(0, 52)">
-                {[
-                  ['builds-on', STANCE_COLORS.builds_on],
-                  ['criticizes', STANCE_COLORS.criticizes],
-                  ['baseline', STANCE_COLORS.baseline],
-                  ['theorem', STANCE_COLORS.theorem],
-                  ['answers', STANCE_COLORS.answers],
-                ].map(([label, col], i) => (
-                  <g key={label} transform={`translate(${i * 76}, 0)`}>
-                    <circle cx={5} cy={-3} r={4.5} fill={col} />
-                    <text x={14} y={0} fill="#9aa3b5" fontSize="9.5">{label}</text>
-                  </g>
-                ))}
-              </g>
-            )}
-
-            <text x={0} y={70} fill="#677084" fontSize="9.2">
-              nearer {thinkerName.split(' ').slice(-1)[0]} = cited in more texts · clockwise from top = year first cited
-            </text>
+            ))}
+            <text y={20} fill="#7c8599" fontSize="10">área = número de citações · mais perto do centro = citado em mais obras</text>
+            <text y={34} fill="#7c8599" fontSize="10">sentido horário = ano da obra em que aparece primeiro</text>
           </g>
         </svg>
 
-        {/* Rich floating hover card */}
         {hovered && (
-          <div className="pointer-events-none absolute top-4 right-4 w-72 bg-[#161a23]/95 backdrop-blur border border-[#2f384b] rounded-lg p-3 shadow-2xl">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold text-[#f1f4f9] text-[13px]">{hovered.name}</div>
-              <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium depth-${hovered.deepest_engagement}`}>
-                {hovered.deepest_engagement}
-              </span>
+          <div className="pointer-events-none absolute top-3 right-3 w-72 card p-3 text-xs shadow-2xl">
+            <div className="font-semibold text-[13px]">{hovered.name}</div>
+            <div className="text-muted mt-0.5">
+              {hovered.events} citações de {hovered.works_cited} {hovered.works_cited === 1 ? 'título' : 'títulos'} · desde {yearLabel(hovered.first_year)}
             </div>
-            <div className="text-[11px] text-[#8b94a6] mt-0.5 tabular-nums">
-              {hovered.events} events · {hovered.texts_count} texts · {hovered.works_cited} works · {hovered.first_year}–{hovered.last_year}
+            <div className="mt-1.5">Mais citado: {hovered.top_work_title}</div>
+            <div className="mt-1.5 text-muted">
+              {Object.entries(hovered.stances).map(([k, n]) => `${STANCES[k]?.label ?? k} ${n}`).join(' · ')}
             </div>
-            <p className="text-[11px] text-[#c2c8d6] mt-2 line-clamp-3 leading-relaxed">{hovered.blurb}</p>
-            <div className="flex flex-wrap gap-1 mt-2">
-              {Object.entries(hovered.stances).map(([st, cnt]) => (
-                <span key={st} className="px-1.5 py-0.5 rounded bg-[#1f2533] text-[#9aa4b8] text-[10px]">
-                  {st.replace('_', '-')} {cnt}
-                </span>
-              ))}
-            </div>
-            <div className="text-[10px] text-[#5aa0ff] mt-2">Click circle to open full Citation Ledger →</div>
           </div>
         )}
       </div>
-
-      {/* Bottom caption matching media_0.jpg */}
-      <div className="px-4 py-1.5 border-t border-[#1f2430] text-[10.5px] text-[#6d7688] bg-[#13161d]">
-        {nodes.length} of {totalPersons} researchers under these settings · area = citation events · nearer center = cited in more texts · clockwise from top = year first cited · press F for figure-only mode
-      </div>
     </div>
   );
-
-  return content;
-};
+}

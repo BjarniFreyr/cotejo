@@ -1,15 +1,14 @@
 [project]
-name = "stacks-iclr-backend"
+name = "cotejo-backend"
 version = "1.0.0"
-description = "Stacks & Referee ML Research Workbench for Rapid Hypothesis Rejection, Citation Universe Analysis, and ICLR Oral Paper Production"
+description = "Acervo pessoal de pesquisa: obras, citações e mapas"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.9.0",
     "httpx>=0.27.0",
-    "pypdf>=5.0.0",
     "python-multipart>=0.0.12",
-    "google-antigravity>=0.1.24",
-    "pyjwt[crypto]>=2.15.1",
+    "pymupdf>=2.3",
+    "numpy>=2.4.6",
 ]

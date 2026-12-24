@@ -1,379 +1,210 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Award,
-  BookOpen,
-  Bot,
-  Command,
-  Compass,
-  FileText,
-  Flame,
-  GitCompare,
-  Plus,
-  Search,
-  Settings,
-  X,
-} from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from './api';
-import { IngestAndSettingsModal } from './components/IngestAndSettingsModal';
-import { CitationPreviewRequest, PaperPdfPreviewDrawer } from './components/PaperPdfPreviewDrawer';
-import { BootstrapData, WorkRow } from './types';
-import { HypothesesWorkspace } from './views/HypothesesWorkspace';
-import { ICLRStudioWorkspace } from './views/ICLRStudioWorkspace';
-import { LibraryWorkspace } from './views/LibraryWorkspace';
-import { RefereeWorkspace } from './views/RefereeWorkspace';
-import { ResearchChatWorkspace } from './views/ResearchChatWorkspace';
-import { UniverseWorkspace } from './views/UniverseWorkspace';
+import { keepSize, openOutside, useWindowed } from './codes/popout';
+import { HelpDialog } from './components/HelpDialog';
+import { ImportDialog } from './components/ImportDialog';
+import { SettingsDialog } from './components/SettingsDialog';
+import { keepFocus, useFocusKey } from './focus';
+import { CollectionOptions } from './maps/shared';
+import { Area, go, goInPlace, href, useRoute } from './route';
+import { announce, useChanges } from './sync';
+import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Reading } from './types';
+import { Empty, Loading, useData } from './ui';
+import { CitedWorks } from './views/CitedWorks';
+import { Codes } from './views/Codes';
+import { Library } from './views/Library';
+import { Maps } from './views/Maps';
+import { Maxqda } from './views/Maxqda';
+import { TabletBooks } from './views/Tablet';
+import { Reader } from './views/Reader';
+import { Thesis } from './views/Thesis';
+import { Zotero } from './views/Zotero';
 
-type WorkspaceTab = 'chat' | 'universe' | 'library' | 'referee' | 'hypotheses' | 'iclr';
+const AREAS: Record<Area, string> = { biblioteca: 'Biblioteca', leitor: 'Leitor', codigos: 'Códigos', mapas: 'Mapas', dissertacao: 'Dissertação' };
 
-export function App() {
-  const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('chat');
+/** The areas whose screens take the collection from the address (`colecao`) before taking the focus. */
+const FILTERED: Area[] = ['codigos', 'mapas', 'dissertacao'];
 
-  // Shared entity navigation state across Stacks, Universe, and Referee
-  const [universeThinkerId, setUniverseThinkerId] = useState<number>(1);
-  const [compareWithId, setCompareWithId] = useState<number | null>(null);
-  const [profileThinkerId, setProfileThinkerId] = useState<number | null>(null);
-  const [refereeThinkerId, setRefereeThinkerId] = useState<number>(1);
+interface Shared extends Bootstrap {
+  refresh: () => Promise<void>;
+  /** The collection the library is limited to, or null for all of it. A screen that shows works must follow it, or say why not: see `useCollection`. */
+  focus: Collection | null;
+  setFocus: (key: string) => void;
+  reading: Reading | null;
+  /** Call after anything that may put files in the reading queue; it is followed until it empties. */
+  watchReading: (state?: Reading) => void;
+  /** The language model reading the notes; followed while it works. */
+  review: AiProgress | null;
+  /** To be called after a work is read at once: one that was already read does not change the count of `reading`. */
+  watchReview: (state?: AiProgress) => void;
+  /** The highlights that Zotero has not received; followed until there are none. Call `watchOutbox` after changing one: the other windows are told too. */
+  outbox: Outbox | null;
+  watchOutbox: (state?: Outbox) => void;
+  /** The tree of codes. Call `watchCodes` after changing the codes of a highlight: the other windows are told too. */
+  codes: CodeTree | null;
+  watchCodes: (state?: CodeTree) => void;
+}
+const SharedContext = createContext<Shared>(null!);
+/** Totals, authors and reading sets, shared by every screen. Call `refresh` after changing any of them. */
+export const useShared = () => useContext(SharedContext);
 
-  // Modals & Cmd+K command palette
-  const [ingestOpen, setIngestOpen] = useState(false);
-  const [ingestTab, setIngestTab] = useState<'arxiv' | 'pdf' | 'openalex' | 'bibtex' | 'settings'>('arxiv');
-  const [cmdOpen, setCmdOpen] = useState(false);
-  const [cmdQuery, setCmdQuery] = useState('');
-  const [cmdWorks, setCmdWorks] = useState<WorkRow[]>([]);
-  const [pdfPreview, setPdfPreview] = useState<CitationPreviewRequest | null>(null);
+function outboxLabel({ waiting, codes, stuck, state }: Outbox) {
+  if (stuck.length) return stuck.length === 1 ? '1 destaque para você resolver' : `${stuck.length} destaques para você resolver`;
+  const n = !waiting && codes ? 'Mudanças nos códigos' : waiting === 1 ? '1 destaque' : `${waiting} destaques`;
+  if (state === 'ready') return `Enviando ${n.toLowerCase()} ao Zotero`;
+  if (state === 'closed') return `${n} para enviar quando o Zotero abrir`;
+  return `${n} sem enviar: o Zotero precisa de você`;
+}
 
-  // Ctrl K universal object finder: Works are searched server-side (debounced)
+/** What is on its way to Zotero, where the user solves what stopped. */
+const OutboxNote = ({ outbox, className = '' }: { outbox: Outbox | null; className?: string }) => (outbox?.waiting || outbox?.codes || outbox?.stuck.length ? (
+  <a className={`text-xs mr-3 ${className} ${outbox.stuck.length || !['ready', 'closed'].includes(outbox.state) ? 'text-[#ffb4b4]' : 'text-muted'}`} href={href('biblioteca', 'zotero')} title={[outboxLabel(outbox), outbox.message].filter(Boolean).join('. ')}>{outboxLabel(outbox)}</a>
+) : null);
+
+const HelpButton = ({ onClick, className = '' }: { onClick: () => void; className?: string }) => (
+  <button className={`btn ${className}`} title="Atalhos do programa (tecla ?)" aria-label="Atalhos do programa" onClick={onClick}>?</button>
+);
+
+/** The codes alone, in a window beside the Reader. */
+function CodesWindow({ outbox, onHelp }: { outbox: Outbox | null; onHelp: () => void }) {
+  const { params } = useRoute();
   useEffect(() => {
-    if (!cmdOpen || cmdQuery.trim().length < 2) {
-      setCmdWorks([]);
-      return;
-    }
-    let cancelled = false;
-    const t = window.setTimeout(() => {
-      api
-        .searchWorks({ q: cmdQuery.trim() })
-        .then((res: any) => {
-          if (!cancelled) setCmdWorks((res?.items || []).slice(0, 6));
-        })
-        .catch(() => {
-          if (!cancelled) setCmdWorks([]);
-        });
-    }, 180);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(t);
-    };
-  }, [cmdQuery, cmdOpen]);
-
-  const loadBootstrap = async () => {
-    try {
-      const data: BootstrapData = await api.bootstrap();
-      setBootstrap(data);
-      setError(null);
-      if (data.thinkers.length > 0 && universeThinkerId === 1) {
-        const dao = data.thinkers.find((t) => t.slug === 'tri-dao') || data.thinkers[0];
-        setUniverseThinkerId(dao.id);
-        setRefereeThinkerId(dao.id);
-      }
-    } catch (e: any) {
-      setError(e.message || 'Failed to connect to Stacks & Referee backend');
-    }
-  };
-
-  useEffect(() => {
-    loadBootstrap();
+    document.title = 'Códigos · Cotejo';
+    addEventListener('pagehide', keepSize);
+    return () => { document.title = 'Cotejo'; removeEventListener('pagehide', keepSize); };
   }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCmdOpen((v) => !v);
-      } else if (e.key === 'Escape') {
-        setCmdOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  if (error) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="bg-[#141822] border border-[#4a232b] rounded-xl p-6 max-w-md space-y-2 text-center">
-          <div className="text-[16px] font-semibold text-[#fda4af]">Backend Connection Issue</div>
-          <p className="text-[12.5px] text-[#9aa3b5]">{error}</p>
-          <button onClick={loadBootstrap} className="mt-2 px-4 py-1.5 rounded bg-[#4f95ff] text-white text-[12px]">
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!bootstrap) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-[#8b94a6] text-[13px]">
-        Initializing Stacks & Referee ML Research OS…
-      </div>
-    );
-  }
-
-  const openUniverseFor = (tid: number, cmpId: number | null = null) => {
-    setUniverseThinkerId(tid);
-    setCompareWithId(cmpId);
-    setActiveTab('universe');
-  };
-
-  const openRefereeFor = (tid: number) => {
-    setRefereeThinkerId(tid);
-    setActiveTab('referee');
-  };
-
   return (
-    <div className="min-h-screen surface-z0 text-[#e6ebf3] flex flex-col">
-      {/* ================= LIQUID GLASS SOVEREIGN TOP NAV BAR ================= */}
-      <header className="sticky top-0 z-30 h-11 surface-glass border-b px-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-4 min-w-0">
-          {/* Brand mark */}
-          <button
-            onClick={() => setActiveTab('universe')}
-            className="flex items-center gap-2 shrink-0 group"
-          >
-            <span className="w-5 h-5 rounded-md bg-gradient-to-br from-[#5aa0ff] to-[#6366f1] flex items-center justify-center text-[11px] font-bold text-white shadow-sm">
-              S
-            </span>
-            <span className="font-semibold text-[13.5px] text-[#f3f6fb] tracking-tight">
-              Stacks <span className="text-[#6d7688] font-normal">&amp;</span>{' '}
-              <span className="text-[#8cc0ff]">Referee</span>
-            </span>
-          </button>
-
-          {/* Primary Workspaces */}
-          <nav className="flex items-center gap-1 overflow-x-auto">
-            {(
-              [
-                ['chat', 'Research Agent', Bot, null],
-                ['universe', 'Citation Universe', Compass, null],
-                ['library', 'Library & Profiles', BookOpen, bootstrap.counts.works_total],
-                ['referee', 'The Referee · Bridging', GitCompare, null],
-                ['hypotheses', 'Hypothesis Lab', Flame, bootstrap.counts.hypotheses_total],
-                ['iclr', 'Manuscript Studio', Award, null],
-              ] as const
-            ).map(([id, label, Icon, badge]) => (
-              <button
-                key={id}
-                onClick={() => setActiveTab(id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium whitespace-nowrap transition-all ${
-                  activeTab === id
-                    ? 'bg-[#1d2840]/90 text-white border border-[#3a548a] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                    : 'text-[#9aa6be] hover:text-white hover:bg-white/[0.05] border border-transparent'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 opacity-85" />
-                <span>{label}</span>
-                {badge !== null && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-[#121826] text-[#85b8ff] text-[10px] tabular-nums">
-                    {badge}
-                  </span>
-                )}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        {/* Right utilities: Go to (Cmd+K), Ingest, Settings */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setCmdOpen(true)}
-            className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/10 hover:border-white/20 text-[11.5px] text-[#98a4bc] hover:text-white transition-colors"
-          >
-            <Search className="w-3 h-3" />
-            <span>Go to…</span>
-            <kbd className="px-1 rounded bg-[#1a2030] text-[10px] text-[#b8c2d4] font-mono">Ctrl K</kbd>
-          </button>
-
-          <button
-            onClick={() => {
-              setIngestTab('arxiv');
-              setIngestOpen(true);
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#1a2946] border border-[#34548c] hover:bg-[#23375e] text-[#a6ccff] hover:text-white text-[11.5px] font-medium transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" /> Ingest / Harvest
-          </button>
-
-          <button
-            onClick={() => {
-              setIngestTab('settings');
-              setIngestOpen(true);
-            }}
-            title="AI Provider & Harvester Settings"
-            className="p-1.5 rounded-md bg-white/[0.04] border border-white/10 text-[#98a4bc] hover:text-white hover:border-white/20 transition-colors"
-          >
-            <Settings className="w-3.5 h-3.5" />
-          </button>
-        </div>
+    <div className="h-screen flex flex-col" onClick={openOutside}>
+      <header className="flex items-center px-3 py-1.5 border-b border-line">
+        <span className="font-semibold mr-auto">Códigos</span>
+        <OutboxNote outbox={outbox} className="ml-3 min-w-0 truncate" />
+        <a className="link text-xs shrink-0" target="cotejo-principal" href={href('codigos', null, { ...Object.fromEntries(params), janela: null, ver: null })} title="Os códigos em uma aba, com o resto do programa">Abrir no Cotejo ↗</a>
+        <HelpButton onClick={onHelp} className="ml-3" />
       </header>
-
-      {/* ================= ACTIVE WORKSPACE ================= */}
-      <div className="flex-1">
-        {activeTab === 'chat' && (
-          <ResearchChatWorkspace
-            onOpenUniverse={openUniverseFor}
-            onRefreshBootstrap={loadBootstrap}
-            onOpenSettings={() => {
-              setIngestTab('settings');
-              setIngestOpen(true);
-            }}
-          />
-        )}
-
-        {activeTab === 'universe' && (
-          <UniverseWorkspace
-            bootstrap={bootstrap}
-            thinkerId={universeThinkerId}
-            compareWithId={compareWithId}
-            onChangeThinker={(id) => setUniverseThinkerId(id)}
-            onChangeCompareWith={(id) => setCompareWithId(id)}
-            onPushToReferee={openRefereeFor}
-          />
-        )}
-
-        {activeTab === 'library' && (
-          <LibraryWorkspace
-            bootstrap={bootstrap}
-            selectedThinkerId={profileThinkerId}
-            onSelectThinkerProfile={setProfileThinkerId}
-            onOpenUniverse={openUniverseFor}
-            onOpenReferee={openRefereeFor}
-            onRefreshBootstrap={loadBootstrap}
-          />
-        )}
-
-        {activeTab === 'referee' && (
-          <RefereeWorkspace
-            bootstrap={bootstrap}
-            thinkerId={refereeThinkerId}
-            onChangeThinker={setRefereeThinkerId}
-            onRefreshBootstrap={loadBootstrap}
-          />
-        )}
-
-        {activeTab === 'hypotheses' && <HypothesesWorkspace onRefreshBootstrap={loadBootstrap} />}
-
-        {activeTab === 'iclr' && <ICLRStudioWorkspace bootstrap={bootstrap} />}
-      </div>
-
-      {/* ================= INGESTION & SETTINGS MODAL ================= */}
-      <IngestAndSettingsModal
-        open={ingestOpen}
-        initialTab={ingestTab}
-        onClose={() => setIngestOpen(false)}
-        onIngested={loadBootstrap}
-      />
-
-      {/* ================= CMD+K UNIVERSAL OBJECT FINDER (Thinkers · Works · Schools) ================= */}
-      {cmdOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-20 p-4" onClick={() => setCmdOpen(false)}>
-          <div className="surface-glass border rounded-xl w-full max-w-xl overflow-hidden animate-drawer-in" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-white/10">
-              <Command className="w-4 h-4 text-[#5aa0ff]" />
-              <input
-                autoFocus
-                value={cmdQuery}
-                onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="Find a researcher, paper, or school of thought…"
-                className="flex-1 bg-transparent text-[13px] text-white focus:outline-none placeholder:text-[#6f7a90]"
-              />
-              <button onClick={() => setCmdOpen(false)} className="text-[#7c8599] hover:text-white"><X className="w-4 h-4" /></button>
-            </div>
-            <div className="max-h-[60vh] overflow-y-auto p-2 space-y-3">
-              {(() => {
-                const q = cmdQuery.trim().toLowerCase();
-                const thinkers = bootstrap.thinkers
-                  .filter((t) => !q || t.name.toLowerCase().includes(q))
-                  .slice(0, q ? 6 : 8);
-                const schools = (bootstrap.schools || [])
-                  .filter((s: any) => q && String(s.name || '').toLowerCase().includes(q))
-                  .slice(0, 5);
-                const actionBtn = 'px-2 py-0.5 rounded text-[11px] transition-colors';
-                return (
-                  <>
-                    {thinkers.length > 0 && (
-                      <div>
-                        <div className="px-2 pb-1 text-[10px] uppercase tracking-wider font-semibold text-[#7c88a1]">Researchers</div>
-                        {thinkers.map((t) => (
-                          <div key={`t-${t.id}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded hover:bg-white/[0.05] text-[12px]">
-                            <span className="text-[#eef1f7] font-medium truncate">{t.name}</span>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button onClick={() => { openUniverseFor(t.id, null); setCmdOpen(false); }} className={`${actionBtn} bg-[#1b2740] text-[#8cc0ff] hover:text-white`}>Universe</button>
-                              <button onClick={() => { setProfileThinkerId(t.id); setActiveTab('library'); setCmdOpen(false); }} className={`${actionBtn} bg-[#1c2130] text-[#cfd5e2] hover:text-white`}>Profile</button>
-                              <button onClick={() => { openRefereeFor(t.id); setCmdOpen(false); }} className={`${actionBtn} bg-[#221d38] text-[#c084fc] hover:text-white`}>Referee</button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {cmdWorks.length > 0 && (
-                      <div>
-                        <div className="px-2 pb-1 text-[10px] uppercase tracking-wider font-semibold text-[#7c88a1]">Papers</div>
-                        {cmdWorks.map((w) => (
-                          <div key={`w-${w.id}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded hover:bg-white/[0.05] text-[12px]">
-                            <div className="min-w-0">
-                              <div className="text-[#eef1f7] font-medium truncate">{w.title}</div>
-                              <div className="text-[10.5px] text-[#7c88a1] truncate">{w.authors_display} · {w.year}{w.venue ? ` · ${w.venue}` : ''}</div>
-                            </div>
-                            <button
-                              onClick={() => {
-                                setPdfPreview({
-                                  kind: 'paper',
-                                  value: w.bib_key || w.title,
-                                  title: w.title,
-                                  paper: { work_id: w.id, bib_key: w.bib_key, arxiv_id: w.arxiv_id, title: w.title, year: w.year, venue: w.venue },
-                                });
-                                setCmdOpen(false);
-                              }}
-                              className={`${actionBtn} shrink-0 inline-flex items-center gap-1 bg-[#182338] border border-[#2d4470] text-[#93c5fd] hover:text-white`}
-                            >
-                              <FileText className="w-3 h-3" /> PDF
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {schools.length > 0 && (
-                      <div>
-                        <div className="px-2 pb-1 text-[10px] uppercase tracking-wider font-semibold text-[#7c88a1]">Schools of thought</div>
-                        {schools.map((s: any) => (
-                          <div key={`s-${s.id}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded hover:bg-white/[0.05] text-[12px]">
-                            <span className="text-[#eef1f7] font-medium truncate">{s.name}</span>
-                            <button onClick={() => { setActiveTab('referee'); setCmdOpen(false); }} className={`${actionBtn} shrink-0 bg-[#221d38] text-[#c084fc] hover:text-white`}>Open in Referee</button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {q && thinkers.length === 0 && cmdWorks.length === 0 && schools.length === 0 && (
-                      <div className="px-3 py-6 text-center text-[12px] text-[#7c88a1]">No researchers, papers, or schools match “{cmdQuery}”.</div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Z4 PDF preview opened from the Ctrl K finder */}
-      <PaperPdfPreviewDrawer request={pdfPreview} onClose={() => setPdfPreview(null)} />
+      <main className="flex-1 min-h-0"><Codes windowed /></main>
     </div>
   );
 }
 
-export default App;
+export default function App() {
+  const { area, id, params } = useRoute();
+  const windowed = useWindowed();
+  const focusKey = useFocusKey();
+  const { data, error, reload } = useData(() => api.bootstrap(focusKey), [focusKey]);
+  const [dialog, setDialog] = useState<'import' | 'settings' | 'help' | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        if (windowed) return document.getElementById('procurar-codigo')?.focus();
+        go('biblioteca');
+        setTimeout(() => document.getElementById('busca')?.focus(), 50);
+      }
+      // Whatever is held with it: in some keyboards the question mark takes Shift, in others AltGr.
+      if (e.key === '?' && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, select')) {
+        e.preventDefault();
+        setDialog('help');
+      }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [windowed]);
+
+  const [reading, setReading] = useState<Reading | null>(null);
+  const watchReading = useCallback((state?: Reading) => { (state ? Promise.resolve(state) : api.reading()).then(setReading, () => {}); }, []);
+  useEffect(watchReading, [watchReading]);
+  useEffect(() => {
+    if (!reading?.waiting || (reading.paused && !reading.reading)) return;
+    const timer = setTimeout(() => api.reading().then(setReading, () => setReading({ ...reading })), 1500);
+    return () => clearTimeout(timer);
+  }, [reading]);
+  // Each file read changes the totals, the authors and the lists.
+  useEffect(() => { if (reading) reload(); }, [reading?.read]);
+
+  const [review, setReview] = useState<AiProgress | null>(null);
+  const watchReview = useCallback((state?: AiProgress) => { (state ? Promise.resolve(state) : api.ai()).then(setReview, () => {}); }, []);
+  useEffect(() => watchReview(), [watchReview, reading?.read]);
+  useEffect(() => {
+    if (!review?.waiting || review.problem) return; // the notes may be there a moment before the model starts
+    const timer = setTimeout(() => api.ai().then(setReview, () => setReview({ ...review })), 4000);
+    return () => clearTimeout(timer);
+  }, [review]);
+
+  const [outbox, setOutbox] = useState<Outbox | null>(null);
+  const loadOutbox = useCallback((state?: Outbox) => { (state ? Promise.resolve(state) : api.outbox()).then(setOutbox, () => {}); }, []);
+  const watchOutbox = useCallback((state?: Outbox) => { loadOutbox(state); announce({ what: 'outbox' }); }, [loadOutbox]);
+  useEffect(() => loadOutbox(), [loadOutbox]);
+  useEffect(() => {
+    if (!outbox?.waiting && !outbox?.codes) return;
+    const timer = setTimeout(() => api.outbox().then(setOutbox, () => setOutbox({ ...outbox })), outbox.state === 'ready' ? 1500 : 8000);
+    return () => clearTimeout(timer);
+  }, [outbox]);
+
+  const [codes, setCodes] = useState<CodeTree | null>(null);
+  const loadCodes = useCallback((state?: CodeTree) => { (state ? Promise.resolve(state) : api.codes()).then(setCodes, () => {}); }, []);
+  const watchCodes = useCallback((state?: CodeTree) => { loadCodes(state); announce({ what: 'codes' }); }, [loadCodes]);
+  useEffect(() => loadCodes(), [loadCodes]);
+  useChanges(({ what }) => { if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); });
+
+  const inZotero = area === 'biblioteca' && id === 'zotero';
+  if (!data) return <Loading error={error} />;
+  // A collection that is no longer here limits nothing.
+  const focus = data.collections.find((c) => c.key === focusKey) ?? null;
+  const setFocus = (key: string) => {
+    keepFocus(key);
+    // The screen in front must follow, even if it was showing another collection.
+    if (FILTERED.includes(area) && params.has('colecao')) goInPlace(area, id, { ...Object.fromEntries(params), colecao: null, s: null });
+  };
+  const inFocus = focus && data.in_focus?.key === focus.key ? data.in_focus : null;
+  const { works, citations } = inFocus ?? data.counts;
+  return (
+    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes }}>
+      {windowed ? <CodesWindow outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
+        <header className="flex items-center gap-1 px-4 py-2 border-b border-line">
+          <span className="title mr-4 flex items-center gap-2"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>
+          <nav className="flex gap-1">
+            {(Object.keys(AREAS) as Area[]).map((a) => (
+              <a key={a} href={href(a)} className="tab" aria-selected={a === area} aria-current={a === area ? 'page' : undefined}>{AREAS[a]}</a>
+            ))}
+          </nav>
+          {data.collections.length > 0 && (
+            <select className={`input ml-auto mr-2 w-44 min-w-24 truncate ${focus ? 'border-accent text-accent' : ''}`} aria-label="Foco do acervo" value={focus?.key ?? ''} onChange={(e) => setFocus(e.target.value)}
+              title={`${focus ? `Foco em “${focus.name}”. ` : ''}A coleção do Zotero que aparece na Biblioteca, nos Códigos, nos Mapas e nas buscas da Dissertação. O Leitor abre qualquer obra.`}>
+              <option value="">Todo o acervo</option>
+              <CollectionOptions />
+            </select>
+          )}
+          <span className={`text-xs text-muted mr-3 whitespace-nowrap ${data.collections.length ? '' : 'ml-auto'}`} title={`${works} obras e ${citations} citações${inFocus ? `. Em todo o acervo: ${data.counts.works} obras e ${data.counts.citations} citações` : ''}`}>
+            {works}{inFocus && ` de ${data.counts.works}`} {data.counts.works === 1 ? 'obra' : 'obras'}<span className="max-[1150px]:hidden"> · {citations} citações</span>
+          </span>
+          {!!reading?.waiting && (
+            <a className="text-xs text-accent mr-3" href={href('biblioteca', 'zotero')}>
+              {reading.paused ? 'Leitura em pausa' : 'Lendo obras'}: faltam {reading.waiting}
+            </a>
+          )}
+          {!!review?.waiting && (review.problem ? (
+            <span className="text-xs mr-3 text-[#ffb4b4]">A revisão pela IA parou. {review.problem} <button className="link" onClick={() => api.startAi().then(watchReview, () => {})}>Tentar de novo</button></span>
+          ) : <span className="text-xs text-accent mr-3">IA revisando: faltam {review.waiting.toLocaleString('pt-BR')} notas</span>)}
+          <OutboxNote outbox={outbox} />
+          <a className="btn btn-primary" href={href('biblioteca', 'zotero')}>Zotero</a>
+          <button className="btn" onClick={() => setDialog('import')}>Importar</button>
+          <button className="btn" onClick={() => setDialog('settings')}>Configurações</button>
+          <HelpButton onClick={() => setDialog('help')} />
+        </header>
+        <main className="flex-1 min-h-0 overflow-y-auto">
+          {inZotero ? <Zotero /> : !data.counts.works && area !== 'dissertacao' ? (
+            <Empty title="Seu acervo está vazio">
+              <p className="mb-4">Traga obras do seu Zotero, com os dados e os PDFs de lá, ou importe um PDF ou um arquivo BibTeX.</p>
+              <a className="btn btn-primary mr-2" href={href('biblioteca', 'zotero')}>Escolher no Zotero</a>
+              <button className="btn" onClick={() => setDialog('import')}>Importar arquivo</button>
+            </Empty>
+          ) : area === 'leitor' ? <Reader /> : area === 'codigos' ? <Codes /> : area === 'mapas' ? <Maps /> : area === 'dissertacao' ? <Thesis /> : id === 'citadas' ? <CitedWorks /> : id === 'maxqda' ? <Maxqda /> : id === 'tablet' ? <TabletBooks /> : <Library />}
+        </main>
+      </div>}
+      {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
+      {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} />}
+      {dialog === 'help' && <HelpDialog area={area} onClose={() => setDialog(null)} />}
+    </SharedContext.Provider>
+  );
+}
