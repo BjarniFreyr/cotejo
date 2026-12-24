@@ -84,7 +84,7 @@ cd frontend; bun install; bun run build              # tsc -b && vite build; the
 
 ### Codes
 
-- A code is a tag `cod: theme/subtheme` on a highlight, and a Zotero plugin of the author's, QDA Codes (not published), and the tablet app use the same ones. `services/codebook.py` has the rules of names and of the note with colours and memos, with no database: it must do as `qda-codes.js` does.
+- A code is a tag `cod: theme/subtheme` on a highlight, and a Zotero plugin of the author's, QDA Codes (`zotero-qda-codes`), and the tablet app use the same ones. `services/codebook.py` has the rules of names and of the note with colours and memos, with no database: it must do as `qda-codes.js` does.
 - `services/codes.py` puts codes on highlights and changes the codes themselves. Renaming and deleting read Zotero again and reach everything there with the code: works that are not here, the trash, and items that are not highlights (`coded_elsewhere`, `item_tag_queue`). `code_edits` undoes them; coding a highlight is an edit of `highlights.py` like any other.
 - Two spellings are one code when `codebook.key_of` is equal. Never compare tags. Whether something has the codes of a filter is `codebook.has_codes` and, in the frontend, `hasCodes`: a change to one goes to both.
 - `code_meta` keeps the deleted codes too. One that comes back is `revived`: the plugin writes an empty record over it, and `Book.join` explains how the memo survives. Join the note before `Book.remember`, and send it last (`zotero_write.py`).
@@ -123,7 +123,7 @@ cd frontend; bun install; bun run build              # tsc -b && vite build; the
 
 ### Tablet
 
-- The reader for Android is another project, `cotejo-android` (not published), looked for beside this folder. What makes its packages is there too, in `pack`, and only reads from here. The highlights made in the tablet come through zotero.org.
+- The reader for Android is another project, `cotejo-android`, looked for beside this folder. What makes its packages is there too, in `pack`, and only reads from here. The highlights made in the tablet come through zotero.org.
 - It imports `db` (`db_session`, `DB_PATH`, `MIGRATIONS`), `documents.resolve_document`, `zotero.open_library`, `llm_provider.get_settings`, `highlights.place_on`, `pages.load_pages` and, in its test, `tests`. After changing one of these, or a table or column of pages, notes, highlights, citations or `tablet_requests`, run `bun run test:pack` there.
 - The reader has the rules of `flow`, `_in_pdf` and `highlights.merge` written again: a change to one goes to both.
 - `services/tablet.py` sends works to the tablet through the user's Koofr, by running `pack/send.py` of that folder in another process, and says which are there; its docstring has the steps. The password never comes here. What was last known is in `data/tablet.json`, a copy that may be lost. Any copy of the program you start to try things needs `COTEJO_KOOFR_URL` pointing elsewhere, or it could write in the real Koofr.

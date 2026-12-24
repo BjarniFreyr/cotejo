@@ -38,10 +38,10 @@ O acervo começa vazio e fica em `data\meu_acervo.db`. Para usar outro: `.\start
 
 ## O que não funciona sozinho
 
-Duas telas dependem de outros programas do autor, que ainda não foram publicados. Sem eles, elas avisam que não os encontraram, e o resto funciona normalmente:
+Duas telas dependem de outros programas do autor. Sem eles, elas avisam que não os encontraram, e o resto funciona normalmente:
 
-- **MAXQDA**, que leva obras codificadas para um projeto do MAXQDA;
-- **Tablet**, que manda obras para um leitor de Android.
+- **Tablet**, que manda obras para um leitor de Android: precisa do [cotejo-android](https://github.com/gsteiners/cotejo-android) em uma pasta ao lado desta, com esse nome, e de uma conta no Koofr.
+- **MAXQDA**, que leva obras codificadas para um projeto do MAXQDA: o programa que faz isso ainda não foi publicado.
 
 ## Origem e créditos
 

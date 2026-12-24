@@ -54,7 +54,7 @@ export function useLook() {
   return [look, change] as const;
 }
 
-const FOCUS = 'cotejo.foco';
+const FOCUS = 'cotejo.leitura';
 type Panels = { aside: boolean; panel: boolean };
 
 /**

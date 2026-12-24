@@ -10,3 +10,5 @@ __pycache__/
 *.log
 *.tsbuildinfo
 .env
+# Notes for Claude of whoever develops it, which stay in their computer.
+CLAUDE.local.md
