@@ -2,7 +2,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { AimBanner, useAim } from '../codes/Aim';
-import { CodedItem } from '../codes/CodedItem';
+import { CodedItem, EditCodes } from '../codes/CodedItem';
 import { CodePicker } from '../codes/CodePicker';
 import { openCodesWindow } from '../codes/popout';
 import { Query, add, combine, isCrossed, toggle, wantedIn } from '../codes/query';
@@ -13,7 +13,7 @@ import { tr } from '../lang';
 import { Filters, OutsideOption, codeParams, scopeKey, times, useMap, useScope } from '../maps/shared';
 import { href } from '../route';
 import { announce } from '../sync';
-import { Code, CodedPassages, CodeTree, yearLabel } from '../types';
+import { Code, CodedPassages, CodeTree, HighlightChange, yearLabel } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, fileName, saveFile, useAction, useData } from '../ui';
 
 const UNDO: Record<NonNullable<CodeTree['undoable']>['action'], string> = { create: tr`a criação de`, describe: tr`a mudança em`, rename: tr`o novo nome de`, join: tr`a junção de`, delete: tr`a exclusão de` };
@@ -35,6 +35,22 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
   const [creating, setCreating] = useState<string | null>(null);
   const aim = useAim();
   useEffect(() => watchCodes(), [watchCodes]);
+  /** Makes a change; the code it was about, with the name it has now, stays chosen. */
+  const act: Act = (work, then) => run(async () => {
+    const t = await work();
+    setDid(null);
+    watchCodes(t);
+    watchOutbox();
+    announce({ what: 'marks' });
+    aim.forget();
+    then?.(t);
+  });
+  // The codes dragged from the tree, those whose name is taken where they would go, and what came of it.
+  const [heldKeys, setHeld] = useState<string[]>([]);
+  const [clash, setClash] = useState<{ codes: Code[]; to: Code | null; same: Code[] } | null>(null);
+  const [did, setDid] = useState<Did | null>(null);
+  const drop = useDialogAction(act);
+  const asked = useRef(NOTHING);
   if (!tree) return <Loading />;
   // A code that was renamed or deleted is not asked for any more.
   const query = Object.fromEntries(NAMES.map((g) => [g, listOf(params.get(g)).filter((k) => find(tree, k))])) as Query;
@@ -45,16 +61,65 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
   // What can be done to a code is shown when it is the only one.
   const code = chosen.length === 1 ? find(tree, chosen[0]) : undefined;
   const choose = (key: string, step = true) => ask({ ...NOTHING, e: [key] }, step, windowed && step ? { ver: 1 } : {});
-  /** Makes a change; the code it was about, with the name it has now, stays chosen. */
-  const act: Act = (work, then) => run(async () => {
-    const t = await work();
-    watchCodes(t);
-    watchOutbox();
-    announce({ what: 'marks' });
-    aim.forget();
-    then?.(t);
-  });
   const undo = tree.undoable;
+
+  // ---- codes dragged from the tree, and the codes of a passage
+  asked.current = query;
+  /** What was asked of a code, or of one inside it, is asked by the name it has now. */
+  const follow = (moves: [from: string, to: string][]) => {
+    const now = asked.current;
+    const renamed = (keys: string[]) => [...new Set(keys.map((k) => { const m = moves.find(([from]) => isUnder(k, from)); return m ? m[1] + k.slice(m[0].length) : k; }))];
+    const next = { e: renamed(now.e), ou: renamed(now.ou), nao: renamed(now.nao) };
+    if (JSON.stringify(next) !== JSON.stringify(now)) ask(next);
+  };
+  const newPath = (c: Code, to: Code | null) => (to ? `${to.path}/${nameOf(c.path)}` : nameOf(c.path));
+  const place = (codes: Code[], to: Code | null, join: boolean) => {
+    setDid(null);
+    const moves = codes.map((c): [string, string] => [c.key, (join ? to!.path : newPath(c, to)).toLowerCase()]);
+    drop.inDialog(() => api.moveCodes(codes.map((c) => c.key), to?.path ?? '', join), (t) => {
+      setClash(null);
+      follow(moves);
+      const [one] = codes;
+      const many = codes.length > 1;
+      const where = to?.path.split('/').join(' › ');
+      const memos = join && !!to!.memo && codes.some((c) => c.memo && c.memo !== to!.memo);
+      const said = join ? (many ? tr`${codes.length} códigos foram juntados a “${nameOf(to!.path)}”.${memos && tr` Os memos de todos ficaram.`}` : tr`“${nameOf(one.path)}” foi juntado a “${nameOf(to!.path)}”.${memos && tr` Os dois memos ficaram.`}`)
+        : where ? (many ? tr`${codes.length} códigos estão agora em ${where}.` : tr`“${nameOf(one.path)}” está agora em ${where}.`)
+          : many ? tr`${codes.length} códigos estão agora no primeiro nível.` : tr`“${nameOf(one.path)}” está agora no primeiro nível.`;
+      setDid({ said, undo: () => { setDid(null); drop.inDialog(() => api.undoCode(t.undoable!.id), () => { if (!join) follow(moves.map(([from, now]) => [now, from])); }); } });
+    });
+  };
+  const onDrop = (dragged: Code[], to: Code | null, join: boolean) => {
+    setHeld([]);
+    // Those already there stay as they are, and so does the one the others join.
+    const codes = dragged.filter((c) => (join ? c.key !== to!.key : newPath(c, to).toLowerCase() !== c.key));
+    // Moving is not joining: when two would have the same name in the new place, the user decides.
+    const paths = codes.map((c) => newPath(c, to).toLowerCase());
+    const same = join ? [] : codes.filter((_, n) => find(tree, paths[n]) || paths.indexOf(paths[n]) !== n);
+    if (same.length) setClash({ codes, to, same });
+    else place(codes, to, join);
+  };
+  const changeMark = (work: number, change: () => Promise<HighlightChange>, said = '') => {
+    setDid(null);
+    drop.run(async () => {
+      const { undoable } = await change();
+      watchCodes();
+      watchOutbox();
+      announce({ what: 'marks', work });
+      if (said) setDid({ said, undo: () => changeMark(work, () => api.undoHighlight(undoable!.id)) });
+    });
+  };
+  const held = tree.codes.filter((c) => heldKeys.includes(c.key));
+  const edit: EditCodes = {
+    dragged: held,
+    onAdd: (item, codes) => {
+      setHeld([]);
+      changeMark(item.work_id, () => api.codeHighlights([Number(item.id.slice(1))], { add: codes.map((c) => c.path) }),
+        codes.length > 1 ? tr`${codes.length} códigos foram aplicados ao destaque.` : tr`“${nameOf(codes[0].path)}” foi aplicado ao destaque.`);
+    },
+    onRemove: (item, path) => changeMark(item.work_id, () => api.codeHighlights([Number(item.id.slice(1))], { remove: [path.toLowerCase()] }), tr`“${nameOf(path)}” foi tirado do destaque.`),
+  };
+  const dragging = { codes: held, disabled: busy || drop.busy, onStart: (codes: Code[]) => setHeld(codes.map((c) => c.key)), onEnd: () => setHeld([]), onDrop };
   return (
     <div className={`h-full grid grid-cols-[minmax(0,1fr)] md:grid-cols-[20rem_minmax(0,1fr)] ${windowed ? 'grid-rows-[minmax(0,1fr)] lg:grid-cols-[24rem_minmax(0,1fr)]' : ''}`}>
       <div className={`border-r border-line p-3 flex flex-col min-h-0 ${!windowed ? 'max-md:max-h-96' : seeing ? 'max-md:hidden' : ''}`}>
@@ -64,7 +129,7 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
           <button className="btn min-w-0 truncate" disabled={!undo || busy} title={undo ? tr`Desfazer ${UNDO[undo.action]} “${undo.label}”` : tr`Nada para desfazer`} onClick={() => act(() => api.undoCode(undo!.id))}>{windowed ? tr`Desfazer nos códigos` : tr`Desfazer`}</button>
           {!windowed && <button className="btn ml-auto" onClick={() => openCodesWindow(Object.fromEntries(params))} title={tr`Os códigos em uma janela ao lado do Leitor, para codificar sem cobrir a página`}>{tr`Janela separada`}</button>}
         </div>
-        {tree.codes.length ? <Tree chosen={chosen} excluded={query.nao} onChoose={choose} onToggle={(key) => ask(toggle(query, key))} aim={windowed ? { codes: aim.aim && !aim.aim.locked ? aim.aim.codes : null, onApply: aim.apply } : undefined} /> : <p className="text-muted text-xs">{tree.synced ? tr`Nenhum código ainda.` : tr`Sincronize com o Zotero para trazer os códigos que você já tem.`}</p>}
+        {tree.codes.length ? <Tree chosen={chosen} excluded={query.nao} onChoose={choose} onToggle={(key) => ask(toggle(query, key))} aim={windowed ? { codes: aim.aim && !aim.aim.locked ? aim.aim.codes : null, onApply: aim.apply } : undefined} dragging={dragging} /> : <p className="text-muted text-xs">{tree.synced ? tr`Nenhum código ainda.` : tr`Sincronize com o Zotero para trazer os códigos que você já tem.`}</p>}
         {focus && tree.codes.length > 0 && <p className="text-xs text-muted mt-2">{tr`A árvore e os números dela são de todo o acervo. Os trechos seguem o foco, ${focus.name}.`}</p>}
         {windowed && chosen.length > 0 && <button className="btn btn-primary mt-2 md:hidden truncate" onClick={() => see(true)}>{code ? tr`Ver ${nameOf(code.path)}` : tr`Ver os trechos dos ${chosen.length} códigos`}</button>}
       </div>
@@ -73,11 +138,23 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
           {windowed && <button className="btn mb-3 md:hidden" onClick={() => see(false)}>{tr`← Todos os códigos`}</button>}
           <ErrorNote>{error}</ErrorNote>
           {code && <Details key={code.key} code={code} tree={tree} busy={busy} act={act} onRenamed={(t) => choose(t.key, false)} onDeleted={() => ask(NOTHING)} onCreateIn={() => setCreating(`${code.path}/`)} />}
-          {tree.codes.length ? <Found tree={tree} query={query} onQuery={ask} busy={busy} act={act} /> : (
+          {tree.codes.length ? <Found tree={tree} query={query} onQuery={ask} busy={busy} act={act} edit={edit} /> : (
             <Empty title={tr`Nenhum código ainda`}>{tr`Crie um aqui, ou selecione um trecho no Leitor e aperte E. Os códigos são etiquetas do Zotero, as mesmas do plugin QDA Codes.`}</Empty>
           )}
         </div>
       </div>
+      {clash ? (
+        <Dialog title={clash.codes.length > 1 ? tr`Há códigos com o mesmo nome` : tr`Juntar dois códigos`} onClose={() => setClash(null)}>
+          {clash.codes.length > 1 ? (
+            <>
+              <p>{clash.to ? tr`Em ${clash.to.path.split('/').join(' › ')} já há, ou haveria, outro código com o nome destes. Cada um se junta ao outro, e os dois memos ficam.` : tr`No primeiro nível já há, ou haveria, outro código com o nome destes. Cada um se junta ao outro, e os dois memos ficam.`}</p>
+              <ul className="mt-3 max-h-64 overflow-y-auto space-y-1">{clash.same.map((c) => <li key={c.key}><Path path={c.path} /></li>)}</ul>
+            </>
+          ) : <Joined code={clash.codes[0]} other={find(tree, newPath(clash.codes[0], clash.to).toLowerCase())!} />}
+          <ErrorNote>{drop.error}</ErrorNote>
+          <button className="btn btn-primary mt-4" disabled={drop.busy} onClick={() => place(clash.codes, clash.to, false)}>{drop.busy ? tr`Aguarde…` : clash.codes.length > 1 ? tr`Mover e juntar` : tr`Juntar`}</button>
+        </Dialog>
+      ) : <Dropped busy={drop.busy} error={drop.error} did={did} onClose={() => { drop.clear(); setDid(null); }} />}
       {creating != null && (
         <Dialog title={tr`Novo código`} onClose={() => setCreating(null)}>
           <NameForm start={creating} button={tr`Criar`} busy={busy} error={error} onSave={(name) => act(() => api.createCode(name), (t) => { setCreating(null); choose(t.key); })}>
@@ -88,6 +165,28 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
     </div>
   );
 }
+
+interface Did { said: string; undo: () => void }
+
+/** What came of codes that were dragged or taken off, over both sides of the screen, as they may have been dropped in either. */
+function Dropped({ busy, error, did, onClose }: { busy: boolean; error: string; did: Did | null; onClose: () => void }) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!did) return;
+    const timer = setTimeout(() => close.current(), 12000);
+    return () => clearTimeout(timer);
+  }, [did]);
+  const shown = busy || error || did;
+  return (
+    <div role="status" className={shown ? 'fixed bottom-6 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-4 py-2 flex items-center gap-3 w-max max-w-[calc(100vw-2rem)]' : 'sr-only'}>
+      {busy ? tr`Aguarde…` : error ? <span className="text-[#ffb4b4]">{error}</span> : did && <><span>{did.said}</span><button className="link" onClick={did.undo}>{tr`Desfazer`}</button></>}
+      {!busy && shown && <button className="text-muted hover:text-white" aria-label={tr`Fechar`} onClick={onClose}>×</button>}
+    </div>
+  );
+}
+
+const Joined = ({ code, other }: { code: Code; other: Code }) => <p>{tr`Já existe`} <strong>{other.path}</strong>{tr`. Os destaques de`} <strong>{code.path}</strong> {tr`passam para ele, e os dois memos ficam.`}</p>;
 
 function NameForm({ start, button, busy, error, onSave, onChange, children }: { start: string; button: string; busy: boolean; error: string; onSave: (name: string) => void; onChange?: (name: string) => void; children: ReactNode }) {
   const [name, setName] = useState(start);
@@ -166,7 +265,7 @@ function Details({ code, tree, busy, act, onRenamed, onDeleted, onCreateIn }: {
         <Dialog title={other ? tr`Juntar dois códigos` : tr`Mudar o nome ou o lugar`} onClose={() => setRenaming(null)}>
           <NameForm start={renaming} button={other ? tr`Juntar` : tr`Mudar`} busy={action.busy} error={action.error} onChange={setTo}
             onSave={(name) => (tidy(name) === code.path ? setRenaming(null) : inDialog(() => api.renameCode(code.key, name), (t) => { setRenaming(null); onRenamed(t); }))}>
-            {other ? <p>{tr`Já existe`} <strong>{other.path}</strong>{tr`. Os destaques de`} <strong>{code.path}</strong> {tr`passam para ele, e os dois memos ficam.`}</p> : <p className="text-xs text-muted">{tr`A barra separa os níveis. Sem ela, o código fica no primeiro.`}</p>}
+            {other ? <Joined code={code} other={other} /> : <p className="text-xs text-muted">{tr`A barra separa os níveis. Sem ela, o código fica no primeiro.`}</p>}
             {inside > 0 && <p className="text-xs text-muted">{inside === 1 ? tr`O código que está dentro dele vai junto.` : tr`Os ${inside} códigos que estão dentro dele vão junto.`}</p>}
             <p className="text-xs text-muted">{tr`Muda em todos os destaques do seu Zotero. Se você codificou no tablet, sincronize-o antes.`}</p>
           </NameForm>
@@ -179,8 +278,8 @@ function Details({ code, tree, busy, act, onRenamed, onDeleted, onCreateIn }: {
 
 /** The dialogs show their own errors, as they cover the page. */
 function useDialogAction(act: Act) {
-  const { busy, error, run } = useAction();
-  return { busy, error, inDialog: (work: () => Promise<CodeTree>, then: (t: CodeTree) => void) => run(async () => { const t = await work(); await act(() => Promise.resolve(t), then); }) };
+  const { busy, error, run, clear } = useAction();
+  return { busy, error, run, clear, inDialog: (work: () => Promise<CodeTree>, then: (t: CodeTree) => void) => run(async () => { const t = await work(); await act(() => Promise.resolve(t), then); }) };
 }
 
 /** Asks before deleting codes, and says what goes with each: those inside it go too, also when they were not chosen. */
@@ -211,7 +310,7 @@ function Deleting({ tree, keys, act, onClose, onDeleted }: { tree: CodeTree; key
 
 // --------------------------------------------------------------------------- the passages
 
-function Found({ tree, query, onQuery, busy, act }: { tree: CodeTree; query: Query; onQuery: (q: Query) => void; busy: boolean; act: Act }) {
+function Found({ tree, query, onQuery, busy, act, edit }: { tree: CodeTree; query: Query; onQuery: (q: Query) => void; busy: boolean; act: Act; edit: EditCodes }) {
   const { params, change } = useMap();
   const scope = useScope();
   const [adding, setAdding] = useState<keyof Query | null>(null);
@@ -270,7 +369,7 @@ function Found({ tree, query, onQuery, busy, act }: { tree: CodeTree; query: Que
       {!data ? <Loading error={error} /> : !data.total ? <p className="text-muted">{tr`Nenhum trecho com essa combinação${scope.collection && tr`, nas obras da coleção escolhida acima`}.`}</p> : (
         <div key={name}>
           {chosen.length < 2 && <div className="mb-3">{tally}</div>}
-          {data.groups.map((g) => <Group key={g.work.id} group={g} tree={tree} />)}
+          {data.groups.map((g) => <Group key={g.work.id} group={g} tree={tree} edit={edit} />)}
         </div>
       )}
       {deleting && <Deleting tree={tree} keys={chosen} act={act} onClose={() => setDeleting(false)} onDeleted={() => onQuery(NOTHING)} />}
@@ -295,12 +394,12 @@ function Tally({ data, name }: { data: CodedPassages; name: string }) {
   );
 }
 
-function Group({ group: { work, total, items }, tree }: { group: CodedPassages['groups'][number]; tree: CodeTree }) {
+function Group({ group: { work, total, items }, tree, edit }: { group: CodedPassages['groups'][number]; tree: CodeTree; edit: EditCodes }) {
   const [shown, setShown] = useState(20);
   return (
     <section className="card p-4 mb-3">
       <h3 className="title">{work.title} <span className="text-muted font-normal text-xs">{work.author} · {yearLabel(work.year)} · {times(total, tr`trecho`, tr`trechos`)}</span></h3>
-      {items.slice(0, shown).map((i) => <CodedItem key={i.id} item={i} tree={tree} />)}
+      {items.slice(0, shown).map((i) => <CodedItem key={i.id} item={i} tree={tree} edit={edit} />)}
       {items.length > shown && <button className="btn w-full mt-2" onClick={() => setShown(shown + 100)}>{tr`Mostrar mais (${items.length - shown})`}</button>}
     </section>
   );

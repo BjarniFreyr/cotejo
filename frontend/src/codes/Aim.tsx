@@ -49,7 +49,7 @@ export function AimBanner({ reader, aim, apply, last, undo, problem }: ReturnTyp
     <section className={`card h-40 shrink-0 mb-2 p-2.5 flex flex-col gap-1.5 ${aim && !aim.locked ? 'border-accent/60' : ''}`} aria-label={tr`Selecionado no Leitor`}>
       <p className="text-xs text-muted truncate shrink-0" title={reader?.title}>{tr`No Leitor`}{what && <> · <span className="text-[#e8ecf3]">{what}</span></>}{reader?.title && ` · ${reader.title}`}</p>
       {!aim ? (
-        <p className="text-xs text-muted flex-1">{reader ? tr`Marque um trecho ou selecione um destaque no Leitor, e aplique os códigos daqui.` : tr`Nenhum Leitor aberto. Com uma obra aberta em outra janela, os códigos podem ser aplicados daqui.`}</p>
+        <p className="text-xs text-muted flex-1">{reader ? tr`Marque um trecho ou selecione um destaque no Leitor, e aplique os códigos daqui. Ou arraste um código até um destaque de lá.` : tr`Nenhum Leitor aberto. Com uma obra aberta em outra janela, os códigos podem ser aplicados daqui.`}</p>
       ) : (
         <>
           {aim.text && <p className="quote text-[13px]! leading-snug! line-clamp-2 shrink-0 border-l-4 pl-2" style={{ borderColor: aim.color || 'var(--color-line)' }}>{aim.text}</p>}

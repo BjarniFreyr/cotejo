@@ -333,18 +333,33 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const uncheckedIn = (h: Highlight) => (checking?.marks[h.id]?.citations ?? []).filter((id) => work.citations.some((c) => c.id === id && !c.review));
   const onward = (next: Highlight | null) => { if (next) selectMark(next, null, true); else { setSequence(false); select(null, 'stay', true); } };
   /**
-   * Puts a code, or takes it off when all have it. Coding in sequence, the next highlight without a code comes up; one with
+   * Puts a code, or takes it off when all have it. With many, puts them all. Coding in sequence, the next highlight without a code comes up; one with
    * citations to check stays until they are.
    */
-  const putCode = (ids: number[], path: string, again = false) => {
+  const putCode = (ids: number[], path: string | string[], again = false) => {
     if (busy) return;
-    const key = path.toLowerCase();
-    const off = codesOn(ids).has(key);
+    const paths = [path].flat();
+    const key = paths[0].toLowerCase();
+    const off = paths.length === 1 && codesOn(ids).has(key);
     const next = sequence && !again && !off && ids.length === 1 && !uncheckedIn(highlights.find((h) => h.id === ids[0])!).length ? nextMark(1) : undefined;
-    mark(() => api.codeHighlights(ids, off ? { remove: [key] } : { add: [path] }), () => {
+    mark(() => api.codeHighlights(ids, off ? { remove: [key] } : { add: paths }), () => {
       if (!again && ids.length > 1) setPicked(new Set());
       if (next !== undefined) onward(next);
     });
+  };
+  const saying = useRef(0);
+  /** Codes dragged from the window of codes. They are only put on, never taken off, and what is selected here stays so. */
+  const dropCode = (id: number, paths: string[]) => {
+    const h = highlights.find((x) => x.id === id);
+    const say = (text: string) => { clearTimeout(saying.current); setCopied(text); saying.current = window.setTimeout(() => setCopied(''), 4000); };
+    if (!h) return;
+    if (busy) return say(tr`O Leitor ainda está gravando a mudança anterior.`);
+    if (h.embedded) return say(tr`Este destaque está dentro do arquivo PDF, e só pode ser visto.`);
+    const missing = paths.filter((p) => !keysOf(h).includes(p.toLowerCase()));
+    const name = (missing[0] ?? paths[0]).split('/').join(' › ');
+    if (!missing.length) return say(paths.length > 1 ? tr`O destaque já tem estes códigos.` : tr`O destaque já tem o código “${name}”.`);
+    if (h === marked) return putCode([id], missing); // which also goes on, when coding in sequence
+    mark(() => api.codeHighlights([id], { add: missing }), () => say(missing.length > 1 ? tr`${missing.length} códigos foram aplicados ao destaque.` : tr`“${name}” foi aplicado ao destaque.`));
   };
   const codeSelection = (path: string, again = false) => highlight('highlight', undefined, path, (h) => { if (again) setCoding([h.id]); });
   const openCodes = () => { if (aim && !locked) setCoding(aim); };
@@ -672,7 +687,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
               passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
-              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick}
+              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode}
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {!panel && selection && shown && (
@@ -786,7 +801,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 </CitationList>
               ) : (
                 <HighlightList work={work} all={highlights} marks={marks} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
-                  busy={busy} onCode={setCoding} onSequence={() => startSequence()} onJoin={(ids) => setJoining({ ids: ids ?? null })}>
+                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onJoin={(ids) => setJoining({ ids: ids ?? null })}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
               )}

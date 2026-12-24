@@ -211,6 +211,12 @@ export function highlightsAt(page: PageContent, offset: number | null, point?: P
     .sort((a, b) => long(a) - long(b));
 }
 
+/** Which highlight takes a code dropped at a place. Under many, the one that is selected, so that a click may choose. */
+export function highlightToCode(page: PageContent, marked: number | null, offset: number | null, point?: Point) {
+  const over = highlightsAt(page, offset, point);
+  return (over.find((h) => h.id === marked) ?? over[0])?.id ?? null;
+}
+
 /** What is at a place: the note called from it, the note written on it, or the citations it supports. */
 export function whatIsAt(page: PageContent, offset: number, citations: Citation[]) {
   const inside = (range: Range | null) => {

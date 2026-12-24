@@ -16,6 +16,8 @@ export function above(key: string) {
   const parts = key.split('/');
   return parts.every(Boolean) ? parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/')) : [];
 }
+/** These codes without the ones that go along with another of them. */
+export const topsOf = (codes: Code[]) => codes.filter((c) => !above(c.key).some((k) => codes.some((o) => o.key === k)));
 export const isUnder = (key: string, parent: string) => key === parent || key.startsWith(`${parent}/`);
 /** Whether something with these keys has one of the codes or, with `every`, all. A code stands also for those under it, as in `codebook.has_codes`. */
 export const hasCodes = (keys: string[], codes: string[], every: boolean) => codes[every ? 'every' : 'some']((c) => keys.some((k) => isUnder(k, c)));

@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { CodeChoice } from '../codes/CodeChoice';
+import { useCodeDrop } from '../codes/drop';
 import { Chip, above, find, hasCodes, isCode, keyOf, keysOf, pathOf } from '../codes/shared';
 import { tr } from '../lang';
 import { href } from '../route';
@@ -55,7 +56,7 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onSequence, onJoin, children }: {
+export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onJoin, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
@@ -70,6 +71,8 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   onPicked: (ids: Set<number>) => void;
   busy: boolean;
   onCode: (ids: number[]) => void;
+  /** Codes dragged from the window of codes were dropped on a highlight. */
+  onDropCode: (id: number, paths: string[]) => void;
   onSequence: () => void;
   /** With some highlights, to make one of them; without, to see the suggestions. */
   onJoin: (ids?: number[]) => void;
@@ -85,6 +88,10 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   const narrowed = !!(q.trim() || filter.colors.length || filter.coded || filter.codes.length);
   const chosen = picked.size ? marks.filter((h) => picked.has(h.id)) : [];
   const free = (hs: Highlight[]) => hs.filter((h) => !h.embedded).map((h) => h.id);
+  const [codeOver, codeDrop] = useCodeDrop((e) => {
+    const id = Number((e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id);
+    return marks.some((h) => h.id === id && !h.embedded) ? id : null;
+  }, onDropCode);
   const last = useRef(-1);
   const toggle = (i: number, on: boolean, range: boolean) => {
     const next = new Set(picked);
@@ -131,10 +138,10 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
           )}
         </div>
       </div>
-      <div ref={list} className="overflow-y-auto flex-1">
+      <div ref={list} className="overflow-y-auto flex-1" {...codeDrop}>
         {children}
         {marks.map((h, i) => (
-          <div key={h.id} data-id={h.id} className="row flex border-b border-line rounded-none" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}>
+          <div key={h.id} data-id={h.id} className={`row flex border-b border-line rounded-none ${codeOver === h.id ? 'bg-accent/20 outline outline-1 -outline-offset-1 outline-accent' : ''}`} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}>
             <label className="pl-3 pt-3 pr-1">
               <input type="checkbox" className="block" disabled={!!h.embedded} checked={picked.has(h.id)} aria-label={tr`Marcar`} title={tr`Shift marca até aqui`} onChange={(e) => toggle(i, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} />
             </label>

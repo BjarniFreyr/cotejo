@@ -185,6 +185,8 @@ export const api = {
   /** With `children`, the colour goes also to the codes under it. */
   describeCode: (key: string, body: { color?: string; memo?: string; children?: boolean; pinned?: boolean }) => call<CodeTree>('/api/codes', 'PATCH', { key, ...body }),
   renameCode: (key: string, to: string) => call<CodeTree>('/api/codes/rename', 'POST', { key, to }),
+  /** Inside another, by its path, or at the first level, with none; with `join`, they become one with it. */
+  moveCodes: (keys: string[], to: string, join: boolean) => call<CodeTree>('/api/codes/move', 'POST', { keys, to, join }),
   deleteCodes: (keys: string[]) => call<CodeTree>('/api/codes/delete', 'POST', { keys }),
   undoCode: (edit: number) => call<CodeTree>(`/api/codes/undo/${edit}`, 'POST'),
   marks: (ids: number[]) => call<CodedPassages>('/api/codes/marks', 'POST', { ids }),

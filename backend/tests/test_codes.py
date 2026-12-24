@@ -229,6 +229,43 @@ class TestCodes(CodeCase):
         self.call("POST", "/api/codes/rename", {"key": "livre", "to": "livre/dentro"}, status=400)
         self.call("POST", "/api/codes/rename", {"key": "não há", "to": "x"}, status=400)
 
+    def test_a_code_moved_out_leaves_the_one_it_was_in(self):
+        self.call("POST", "/api/codes", {"name": "cena/luz/cor"})
+        r = self.call("POST", "/api/codes/move", {"keys": ["cena/luz/cor"], "to": "formação"})
+        self.assertEqual([c["path"] for c in r["codes"]], ["cena", "cena/luz", "formação", "formação/cor", "formação/jovens", "livre"])
+        r = self.call("POST", f"/api/codes/undo/{r['undoable']['id']}")
+        self.assertEqual([c["path"] for c in r["codes"]], ["cena", "cena/luz", "cena/luz/cor", "formação", "formação/jovens", "livre"])
+        r = self.call("POST", "/api/codes/rename", {"key": "cena/luz/cor", "to": "cor"})
+        self.assertEqual([c["path"] for c in r["codes"]], ["cor", "formação", "formação/jovens", "livre"])
+
+    def test_moving_many_is_one_change(self):
+        a = self.mark("FILE0020", "A frase de número 1", codes=["livre", "Cena/Luz"])
+        self.call("PATCH", "/api/codes", {"key": "livre", "memo": "um"})
+        was = self.tree()
+        # what is inside another that moves goes along, and one already there stays
+        r = self.call("POST", "/api/codes/move", {"keys": ["formação/jovens", "formação", "livre", "cena/luz"], "to": "CENA"})
+        self.assertEqual([c["path"] for c in r["codes"]], ["Cena", "Cena/formação", "Cena/formação/jovens", "Cena/livre", "Cena/Luz"])
+        self.assertEqual((r["undoable"]["action"], r["undoable"]["label"]), ("rename", "formação, livre"))
+        self.assertEqual(json.loads(self.shown(a["zotero_key"])["tags_json"]), ["cod: Cena/Luz", "cod: Cena/livre"])
+        self.call("POST", f"/api/codes/undo/{r['undoable']['id']}")
+        self.assertEqual(self.tree(), was)
+        r = self.call("POST", "/api/codes/move", {"keys": ["cena/luz", "formação/jovens"]})
+        self.assertEqual([c["path"] for c in r["codes"]], ["Cena", "formação", "jovens", "livre", "Luz"])
+        self.call("POST", "/api/codes/move", {"keys": ["livre", "cena"], "to": "cena"}, status=400)
+
+    def test_joining_many_with_one(self):
+        a = self.mark("FILE0020", "A frase de número 1", codes=["um/x", "dois/X", "livre"])
+        for key, memo in (("um", "primeiro"), ("dois", "segundo"), ("livre", "terceiro")):
+            self.call("PATCH", "/api/codes", {"key": key, "memo": memo})
+        was = self.tree()
+        r = self.call("POST", "/api/codes/move", {"keys": ["um", "dois"], "to": "livre", "join": True})
+        t = {c["path"].lower(): c for c in r["codes"]}
+        self.assertEqual((list(t), r["undoable"]["action"]), (["formação", "formação/jovens", "livre", "livre/x"], "join"))
+        self.assertEqual(t["livre"]["memo"], codebook.MEMO_SEPARATOR.join(["terceiro", "primeiro", "segundo"]))
+        self.assertEqual(len(json.loads(self.shown(a["zotero_key"])["tags_json"])), 2, "the two x are one, however they were written")
+        self.call("POST", f"/api/codes/undo/{r['undoable']['id']}")
+        self.assertEqual(self.tree(), was)
+
     def test_deleting_keeps_the_highlights_and_what_changed_there_meanwhile(self):
         self.api.change("NOTE0001", tags=["cod: formação", "do tablet"])  # not synchronised here yet
         r = self.call("POST", "/api/codes/delete", {"keys": ["formação"]})

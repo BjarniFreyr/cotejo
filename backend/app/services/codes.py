@@ -226,41 +226,80 @@ def _with_zotero(change: Callable[[sqlite3.Connection, Library], Any]) -> Any:
 
 def rename(key: str, to: str) -> str:
     """Gives a code, and those under it, another name or place. If there is a code with that name, the two become one."""
-    wanted = clean(to)
-    if not wanted:
-        raise CodeError("Escreva o nome do código.")
-    if wanted.lower() != key and under(wanted.lower(), key):
-        raise CodeError("Um código não pode ficar dentro dele mesmo.")
+    return _rename([key], lambda path: clean(to))[0]
 
-    def change(conn: sqlite3.Connection, library: Library) -> str:
+
+def move(keys: Sequence[str], to: str, join: bool = False) -> None:
+    """
+    Puts codes, with those under them, inside another or, with no `to`, at the first level; with `join`, they become one
+    with it. The codes they were under stay in the tree, even when it was all they had. One change to undo, however many.
+    """
+    to = clean(to)
+
+    def place(path: str) -> str:
+        name = path[len(codebook.above(path)[-1]) + 1:] if codebook.above(path) else path
+        return to if join else f"{to}/{name}" if to else name
+
+    moved = [k for k in _tops(keys) if place(k).lower() != k]
+    if moved:
+        _rename(moved, place, keep_parents=True)
+
+
+def _tops(keys: Sequence[str]) -> List[str]:
+    """These codes without the ones that go along with another of them."""
+    return [k for k in dict.fromkeys(keys) if not any(k != other and under(k, other) for other in keys)]
+
+
+def _rename(keys: Sequence[str], place: Callable[[str], str], keep_parents: bool = False) -> List[str]:
+    """Gives each of these codes the path that `place` makes of the one it has, one after the other, as one change. Gives their new keys."""
+    for key in keys:
+        wanted = place(key).lower()
+        if not wanted:
+            raise CodeError("Escreva o nome do código.")
+        if any(wanted != k and under(wanted, k) for k in keys):
+            raise CodeError("Um código não pode ficar dentro dele mesmo.")
+
+    def change(conn: sqlite3.Connection, library: Library) -> List[str]:
         things = _everywhere(conn, library)
-        before, book, now = load(conn), load(conn), used(conn)
-        old = path_of(_tag_of(book, key, now))
-        known = {key_of(t): t for t in book.all(now)}
-        path = codebook.spelled(wanted, [t for k, t in known.items() if not under(k, key)])
-        head = codebook.head(known.values())
-        renames = {}
-        for tag in {*book.codes, *now, *known.values()}:
-            if under(key_of(tag), key):
-                new = path + path_of(tag)[len(old):]
-                same_code = new.lower() == key_of(tag)  # only capitals change
-                target = known.get(new.lower())
-                renames[tag] = head + new if same_code or not target or under(key_of(target), key) else target
-        renames = {a: b for a, b in renames.items() if a != b}
-        joins = path.lower() != key and path.lower() in known
-        done = _retag(conn, things, lambda _, tags: {renames.get(t, t) for t in tags})
-        book.rename(renames, now)
+        before, book = load(conn), load(conn)
+        labels, new_keys, joins = [], [], False
+        every: Dict[str, str] = {}
+        done: Dict[str, Any] = {"highlights": {}, "items": {}}
+        for key in keys:
+            now = used(conn)
+            old = path_of(_tag_of(book, key, now))
+            known = {key_of(t): t for t in book.all(now)}
+            path = codebook.spelled(place(old), [t for k, t in known.items() if not under(k, key)])
+            head = codebook.head(known.values())
+            renames = {}
+            for tag in {*book.codes, *now, *known.values()}:
+                if under(key_of(tag), key):
+                    new = path + path_of(tag)[len(old):]
+                    same_code = new.lower() == key_of(tag)  # only capitals change
+                    target = known.get(new.lower())
+                    renames[tag] = head + new if same_code or not target or under(key_of(target), key) else target
+            renames = {a: b for a, b in renames.items() if a != b}
+            joins = joins or (path.lower() != key and path.lower() in known)
+            for kind, changed in _retag(conn, things, lambda _, tags: {renames.get(t, t) for t in tags}).items():
+                for k, c in changed.items():  # what an earlier code changed is still as it was before that
+                    done[kind][k] = {"before": done[kind].get(k, c)["before"], "after": c["after"]}
+            if keep_parents:
+                book.keep_parents(codebook.above(key), now)
+            book.rename(renames, now)
+            every.update(renames)
+            labels.append(old)
+            new_keys.append(path.lower())
         _save(conn, book)
-        _move_lists(conn, {key_of(a): key_of(b) for a, b in renames.items()})
-        _record(conn, "join" if joins else "rename", old, before, book, renames, done)
-        return path.lower()
+        _move_lists(conn, {key_of(a): key_of(b) for a, b in every.items()})
+        _record(conn, "join" if joins else "rename", ", ".join(labels), before, book, every, done)
+        return new_keys
 
     return _with_zotero(change)
 
 
 def delete(keys: Sequence[str]) -> None:
     """Takes codes, and those under them, off everything that has them. One change to undo, however many they are."""
-    tops = [k for k in dict.fromkeys(keys) if not any(k != other and under(k, other) for other in keys)]
+    tops = _tops(keys)
 
     def change(conn: sqlite3.Connection, library: Library) -> None:
         things = _everywhere(conn, library)

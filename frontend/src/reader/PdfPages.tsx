@@ -1,10 +1,11 @@
 import { CSSProperties, PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
 import type { PageInfo } from '../types';
 import { THEMES } from './Appearance';
 import type { ViewProps } from './DocumentView';
-import { COLOURS, Point, Range, boxesOf, highlightsAt, leaveAt, loadPage, markerOf, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
+import { COLOURS, Point, Range, boxesOf, highlightToCode, highlightsAt, leaveAt, loadPage, markerOf, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
 import { MAX, MIN, clampZoom, useWheelZoom } from './zoom';
 
 const GAP = 12;
@@ -121,7 +122,7 @@ export function PdfPages(props: ViewProps) {
   }, [top]);
 
   /** The page under the pointer, and where on it. */
-  const pointAt = (e: PointerEvent) => {
+  const pointAt = (e: { clientX: number; clientY: number }) => {
     const sheet = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el instanceof HTMLElement && el.dataset.page) as HTMLElement | undefined;
     const content = sheet && pageNow(doc.id, Number(sheet.dataset.page), version);
     if (!content) return null;
@@ -130,13 +131,18 @@ export function PdfPages(props: ViewProps) {
     return { content, point: [(e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale] as Point };
   };
   /** The word under the pointer, whichever page it is on. */
-  const at = (e: PointerEvent, reach = 60) => {
+  const at = (e: { clientX: number; clientY: number }, reach = 60) => {
     const there = pointAt(e);
     if (!there) return null;
     const { content } = there;
     const word = wordAt(content, ...there.point, reach);
     return word && { content, range: [[content.page_num, word[0]], [content.page_num, word[1]]] as Range };
   };
+
+  const [codeOver, codeDrop] = useCodeDrop((e) => {
+    const there = props.showHighlights ? pointAt(e) : null;
+    return there && highlightToCode(there.content, props.marked, at(e, 4)?.range[0][1] ?? null, there.point);
+  }, props.onCode);
 
   const drag = useRef<{ from: Range; x: number; y: number; moved: boolean; edge?: 0 | 1 } | null>(null);
   const down = (e: PointerEvent) => {
@@ -193,18 +199,18 @@ export function PdfPages(props: ViewProps) {
 
   return (
     <div ref={box} className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] relative select-none outline-none" tabIndex={0} aria-label={tr`Páginas`} onScroll={look} style={{ background: THEMES[props.look.theme].desk }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); }}>
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop}>
       <div style={{ height: total, width: Math.max(width + 2 * MARGIN, size.width) }}>
         {size.width > 0 && doc.pages.slice(first, last + 1).map((p, i) => (
-          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} pixels={pixels} top={topOf(first + i)} resizing={resizing} selection={selection} />
+          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} pixels={pixels} top={topOf(first + i)} resizing={resizing} selection={selection} codeOver={codeOver} />
         ))}
       </div>
     </div>
   );
 }
 
-function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoubtful, selected, note, selection, found, resizing, showHighlights, marked, passage: chosen, look }:
-  ViewProps & { info: PageInfo; width: number; top: number; left: number; pixels: number; resizing: Range | null }) {
+function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoubtful, selected, note, selection, found, resizing, showHighlights, marked, codeOver, passage: chosen, look }:
+  ViewProps & { info: PageInfo; width: number; top: number; left: number; pixels: number; resizing: Range | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [failed, setFailed] = useState(false);
   const scale = width / info.width;
@@ -236,7 +242,7 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
       {failed ? <p className="p-6" style={{ color: theme.ink }}>{tr`Não consegui desenhar esta página.`}</p>
         : <img src={api.pageImage(doc.id, info.page_num, pixels)} alt={tr`Página ${info.printed_page || info.page_num}`} draggable={false} className="w-full h-full" style={theme.image} onError={() => setFailed(true)} />}
       {showHighlights && content?.highlights.map((h) => h.boxes?.map((b, i) => (
-        <Cover key={`h${h.id}-${i}`} box={b} scale={scale} className={h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
+        <Cover key={`h${h.id}-${i}`} box={b} scale={scale} className={h.id === codeOver ? 'outline-3 outline-offset-1 outline-[#2370cd]' : h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
           style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}` } : { background: h.color, opacity: h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45 }} />
       )))}
       {here.map((c) => c.id !== selected?.id && cover(passageOf(c), '', { borderBottom: `1.5px ${isDoubtful(c) ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}

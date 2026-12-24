@@ -1138,6 +1138,8 @@ export interface Excerpt {
   page_num: number;
   printed_page: string;
   cites: string;
+  /** A highlight that is inside the PDF file, and cannot be changed. */
+  embedded?: number;
 }
 export interface Excerpts {
   total: number;

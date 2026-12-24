@@ -79,7 +79,7 @@ def of_highlights(conn: sqlite3.Connection, condition: str, params: Dict[str, An
         label = r["printed"] or (r["page_label"] if r["page_label"] != str(r["page_num"]) else "")
         found.append({
             "id": f"h{r['id']}", "work_id": r["work_id"], "text": _tidy(r["text"]), "comment": _tidy(r["comment"]), "color": r["color"], "tags": json.loads(r["tags_json"]),
-            "page_num": r["page_num"] or page_of_cfi(r["position_json"]), "printed_page": label, "in_flow": r["format"] == "epub", "cites": "",
+            "page_num": r["page_num"] or page_of_cfi(r["position_json"]), "printed_page": label, "in_flow": r["format"] == "epub", "cites": "", "embedded": r["embedded"],
         })
     return found
 

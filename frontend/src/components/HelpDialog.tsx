@@ -85,6 +85,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
     areas: ['codigos'],
     items: [
       [tr`Ctrl + clique`, tr`Soma o código à seleção, ou o tira dela`],
+      [tr`Arrastar`, tr`Leva o código, ou todos os marcados se ele é um deles, para dentro de outro ou para o primeiro nível. Em Juntar, que aparece no outro código, viram um só. Sobre um destaque, também no Leitor de outra janela, são aplicados a ele`],
       [tr`Shift + clique`, tr`Na janela separada, no botão +: na codificação em sequência, aplica sem passar ao destaque seguinte`],
       ['Ctrl + Z', tr`Na janela separada, desfaz o último código aplicado dali`],
     ],

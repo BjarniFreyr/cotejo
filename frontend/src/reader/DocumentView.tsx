@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
 import type { Citation, DocumentInfo, Note, PageContent, PageInfo } from '../types';
 import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
 import { PdfPages, Target } from './PdfPages';
-import { COLOURS, Point, Range, before, leaveAt, markerOf, passageOf, piecesOf, usePage, wordIn } from './text';
+import { COLOURS, Point, Range, before, highlightToCode, leaveAt, markerOf, passageOf, piecesOf, usePage, wordIn } from './text';
 import { useWheelZoom } from './zoom';
 
 export interface ViewProps {
@@ -41,6 +42,8 @@ export interface ViewProps {
   onResize: (range: Range) => void;
   /** The offset is null where there is no text; the point, in a PDF, tells what else is there. */
   onClick: (page: PageContent, offset: number | null, point?: Point) => void;
+  /** Codes dragged from the window of codes were dropped on a highlight. */
+  onCode?: (highlight: number, paths: string[]) => void;
 }
 
 export function DocumentView(props: ViewProps) {
@@ -150,13 +153,17 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, look, quiet, onSelection, onResize, onClick }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
+function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, look, quiet, onSelection, onResize, onClick, onCode }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
   const hue = marked ? COLOURS.marker : COLOURS.passage;
   const ends = useMemo(() => (quiet || selection ? [] : endsOf(passage, content)), [quiet, selection, passage, content]);
   const light = THEMES[look.theme].light;
+  const [codeOver, codeDrop] = useCodeDrop((e) => {
+    const span = showHighlights && (e.target as HTMLElement).closest<HTMLElement>('[data-o]');
+    return span ? highlightToCode(content, marked, Number(span.dataset.o)) : null;
+  }, onCode);
   const layers = useMemo(() => {
     const all: Layer[] = [];
     const add = (range: Range | null, style: React.CSSProperties, more: Partial<Layer> = {}) => {
@@ -172,6 +179,8 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
     // Lines above and below, and not a box around each piece of the text it is cut in.
     const mine = showHighlights && content.highlights.find((h) => h.id === marked && h.start != null);
     if (mine) all.push({ start: mine.start!, end: mine.end!, style: { borderTop: `2px solid ${COLOURS.marker}`, borderBottom: `2px solid ${COLOURS.marker}` } });
+    const coded = content.highlights.find((h) => h.id === codeOver && h.start != null);
+    if (coded) all.push({ start: coded.start!, end: coded.end!, style: { borderTop: '2px solid #2370cd', borderBottom: '2px solid #2370cd' } });
     for (const n of content.notes) add(markerOf(n), { color: 'var(--color-accent)', cursor: 'pointer' });
     if (selected || resizing) add(resizing ?? passageOf(selected!), { background: `${hue}66` });
     if (note) {
@@ -181,7 +190,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
     add(found, { background: light ? '#7fd1ff' : '#ffffff', color: '#000' });
     add(selection, { background: '#7c5cff88' }, { chosen: true });
     return all;
-  }, [content, citations, isDoubtful, selected, resizing, hue, note, selection, found, showHighlights, marked, light]);
+  }, [content, citations, isDoubtful, selected, resizing, hue, note, selection, found, showHighlights, marked, codeOver, light]);
 
   /** What the browser has selected, as places of the document and in whole words. */
   const read = () => {
@@ -247,7 +256,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   let offset = 0;
   return (
     <div ref={root} className="wrap-anywhere" onMouseUp={up} onMouseDown={(e) => { if (dragged.current) e.preventDefault(); }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerCancel={() => { drag.current = null; setResizing(null); }} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
+      onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
       {content.text.split('\n').map((line) => {
         const start = offset;
         const end = start + line.length;

@@ -40,7 +40,7 @@ export function useAction() {
       setBusy(false);
     }
   };
-  return { busy, error, run };
+  return { busy, error, run, clear: () => setError('') };
 }
 
 export const ErrorNote = ({ children }: { children: ReactNode }) => (children ? <p role="alert" className="error">{children}</p> : null);

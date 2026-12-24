@@ -83,6 +83,18 @@ class Which(BaseModel):
     keys: List[str] = Field(min_length=1, max_length=500)
 
 
+class Move(Which):
+    to: str = Field(default="", max_length=250)  # empty is the first level
+    join: bool = False
+
+
+@router.post("/move")
+def move_codes(req: Move) -> Dict[str, Any]:
+    """Takes codes inside another, or makes them one with it. What they were in stays, even if empty."""
+    _change(lambda: codes.move(req.keys, req.to, req.join))
+    return _tree()
+
+
 @router.post("/delete")
 def delete_codes(req: Which) -> Dict[str, Any]:
     """Takes the codes off everything. The highlights stay."""
