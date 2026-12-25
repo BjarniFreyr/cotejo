@@ -70,6 +70,7 @@ ENGLISH: Dict[str, str] = {
     "A obra citada não está mais no acervo.": "The cited work is no longer in the library.",
     "Informe o autor e o título da obra citada.": "Give the author and the title of the cited work.",
     "Não encontrei este trecho no texto do livro. Mude-o aqui, no Leitor.": "I could not find this passage in the text of the book. Change it here, in the Reader.",
+    "Não encontrei este trecho no texto do livro. Crie a citação aqui, no Leitor.": "I could not find this passage in the text of the book. Create the citation here, in the Reader.",
     "Escolha uma palavra dentro do trecho, depois da primeira.": "Choose a word inside the passage, after the first one.",
     "Escolha outra citação da mesma obra.": "Choose another citation in the same work.",
     "Este arquivo não é desta obra.": "This file does not belong to this work.",

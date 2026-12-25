@@ -236,6 +236,96 @@ class TestRequests(ReaderCase):
         self.assertEqual(self.cited("Carla Nunes")["quote_passage"], moved["passage"]["text"])
         self.bring({**moved, "passage": None}, status=400)
 
+    def create(self, author, made, title="A terra", by=0, **more):
+        """A citation of another work, made in the tablet over the passage of one that is here, `by` letters after its beginning."""
+        r = self.rows["Ana Prado"]
+        start, end = [r["start_page"], r["start_pos"] + by], [r["end_page"], r["end_pos"]]
+        with db.db_session() as conn:
+            text = passage_text(load_pages(conn, r["document_id"], start[0], end[0]), tuple(start), tuple(end))
+        cited = {"author": author, "title": title, "year": 2001, "kind": "work", "key": "", "work": None}
+        return self.ask("create", made=made, passage={"start": start, "end": end, "text": text, "was": "", "printed": "11"}, **{"cited": cited, **more})
+
+    def test_a_citation_made_there_is_made_here(self):
+        new, known = self.create("Eva Luz", -7, by=3), self.create("x", -8, title="Comedy on Stage", cited={"author": "x", "title": "Comedy on Stage", "work": corpus.STAGE})
+        got = self.bring(new, known)
+        self.assertEqual([(i["what"], i["state"], i["count"], i["was"]["author"], i["was"]["printed_page"]) for i in got["items"]], [("create", "ready", 1, "Eva Luz", "11"), ("create", "ready", 1, "x", "11")])
+        got = self.apply()
+        self.assertEqual((got["applied"], got["items"], {(d["what"], d["count"]) for d in got["done"]}), (2, [], {("create", 1)}))
+        c, prado = self.cited("Eva Luz"), self.cited("Ana Prado")
+        self.assertEqual((c["quote_passage"], c["review"], c["start_pos"], c["note_id"]), (new["passage"]["text"], "created", new["passage"]["start"][1], prado["note_id"]))
+        self.assertEqual(self.cited("David Hale")["cited_thinker_id"], corpus.HALE)
+        self.assertEqual(len(self.names()), 12)
+        self.assertEqual((self.bring(new, known)["items"], len(self.names())), ([], 12), "it is not made twice")
+        # It is not of the tablet alone any more: a new reading keeps it, and what is said of it there finds it.
+        self.read_again(files.book("Uma frase nova no começo do livro.", first_page=True))
+        with db.db_session() as conn:
+            conn.execute("UPDATE documents SET zotero_key = 'ATTACH01' WHERE id = ?", (self.doc,))
+            self.rows = {r["cited_author_name"]: dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ?", (self.id,))}
+        self.assertEqual([i["state"] for i in self.bring(new, known, self.ask("reject", "Eva Luz"))["items"]], ["ready"])
+        self.apply()
+        self.assertNotIn("Eva Luz", self.names())
+
+    def test_one_made_there_changes_there_and_goes_away(self):
+        first = self.create("Eva Luz", -7)
+        self.bring(first)
+        self.apply()
+        back, then = {**first, "withdrawn": True}, self.create("Eva da Luz", -7, by=3)
+        self.assertEqual([i["state"] for i in self.bring(back, then)["items"]], ["undo", "ready"])
+        self.assertEqual((self.apply()["items"], "Eva Luz" in self.names(), self.cited("Eva da Luz")["quote_passage"]), ([], False, then["passage"]["text"]))
+        # The same again, as after undoing there: what is about to be undone does not count as being here.
+        same = self.create("Eva da Luz", -7, by=3)
+        self.bring(back, {**then, "withdrawn": True}, same)
+        self.assertEqual((self.apply()["items"], self.names().count("Eva da Luz")), ([], 1))
+        self.bring(back, {**then, "withdrawn": True}, {**same, "withdrawn": True})
+        self.apply()
+        self.assertEqual(self.names(), sorted(files.AUTHORS))
+
+    def test_one_made_there_that_changed_on_both_sides_is_for_the_user_to_choose(self):
+        for side, name, count in (("tablet", "Eva da Luz", 11), ("here", "Eva L.", 11)):
+            made = -20 - count - len(side)
+            first = self.create("Eva Luz", made)
+            self.bring(first)
+            self.apply()
+            self.call("PATCH", f"/api/citations/{self.cited('Eva Luz')['id']}", {"cited_author_name": "Eva L.", "cited_title": "A terra"})
+            back, then = {**first, "withdrawn": True}, self.create("Eva da Luz", made, by=3)
+            self.bring(back, then)
+            got = self.apply()
+            self.assertEqual([(i["id"], i["state"], [c["author"] for c in i["changed"]]) for i in got["items"]], [(then["id"], "choose", ["Eva L."])], "one question, and not two citations")
+            self.assertEqual(self.choose(then, side)["items"], [])
+            self.assertEqual((self.cited(name)["review"], len(self.names())), ("created", count))
+            self.assertEqual((self.bring(back, then)["items"], self.call("GET", "/api/tablet")["asked"]), ([], 0))
+            self.call("POST", f"/api/citations/{self.cited(name)['id']}/reject")
+
+    def test_one_made_there_and_rejected_here_may_come_back(self):
+        first = self.create("Eva Luz", -7)
+        self.bring(first)
+        self.apply()
+        self.call("POST", f"/api/citations/{self.cited('Eva Luz')['id']}/reject")
+        self.assertEqual(self.bring(first)["items"], [])
+        then = self.create("Eva da Luz", -7)
+        self.bring({**first, "withdrawn": True}, then)
+        [item] = self.apply()["items"]
+        self.assertEqual((item["state"], item["missing"]), ("choose", 1))
+        self.assertEqual(self.choose(then, "tablet")["items"], [])
+        self.assertEqual(self.names().count("Eva da Luz"), 1)
+
+    def test_one_made_there_that_the_program_found_too_is_confirmed(self):
+        r = self.rows["Ana Prado"]
+        own = self.create("Ana Prado", -7, cited={"author": "Ana Prado", "title": r["cited_title"], "year": r["cited_year"]})
+        self.bring(own)
+        self.apply()
+        self.assertEqual((self.names().count("Ana Prado"), self.review("Ana Prado")), (1, "confirmed"))
+
+    def test_one_made_there_needs_its_passage(self):
+        lost = self.create("Eva Luz", -7)
+        lost["passage"]["text"] = "Nada disto está no livro que foi lido."
+        self.bring(lost)
+        [item] = self.apply()["items"]
+        self.assertEqual((item["state"], "Crie a citação aqui" in item["problem"]), ("choose", True))
+        self.assertEqual(self.choose(lost, "here")["items"], [])
+        for wrong in ({"passage": None}, {"cited": None}, {"made": None}, {"of": [self.name("Ana Prado")]}):
+            self.bring({**lost, **wrong}, status=400)
+
     def test_only_the_last_file_counts_and_what_is_not_one_is_refused(self):
         r = self.ask("confirm", "Ana Prado")
         self.assertEqual(len(self.bring(r, at="2026-04-01T00:00:00Z")["items"]), 1)

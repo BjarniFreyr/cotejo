@@ -1,4 +1,5 @@
-"""What the user said of the citations while reading in the tablet: that one is right, that it is none, which work it is of, or what passage it has.
+"""What the user said of the citations while reading in the tablet: that one is right, that it is none, which work it is of, or what passage it has;
+and the citations that they made there, which the program had not found.
 
 The tablet leaves its requests in Koofr, or in a file (`src/requests.ts` of the reader has their shape), and `tablet.py` keeps the last ones it
 wrote. Nothing changes until the user clicks. Then each request goes through `corrections.py`, as if it was done in the Reader, and can be undone.
@@ -8,6 +9,10 @@ reading. If the citation is as it was, the request is carried out. If it changed
 
 What is said of the work and what is said of the passage are requests apart, and neither gets in the way of the other: changing the passage, here or
 there, does not make the citation another one for the first, and only the passage counts for the second.
+
+A citation made there (`create`) has no reference to be named by. It is `made`, a number that stays the same when the user changes it there, as each
+change is a new request, and the one before it is taken back: here the citation is undone and made again. If it was corrected here meanwhile, it
+cannot be undone, and the user chooses between the two.
 
 `tablet_requests` has those that were dealt with. They go in the next package of the work, and the tablet forgets them (`pack/bundle.py`
 of the reader). One that the user took back there after sending it comes as `withdrawn`: what it did here is undone.
@@ -49,12 +54,13 @@ class Cited(BaseModel):
 
 
 class Passage(BaseModel):
-    """Where a passage is in the text that the tablet has, what it says, and what it said before."""
+    """Where a passage is in the text that the tablet has, what it says, and what it said before, which is nothing in a citation made there."""
 
     start: Tuple[int, int]
     end: Tuple[int, int]
     text: str = Field(min_length=1, max_length=corrections.MAX_PASSAGE)
     was: str
+    printed: str = ""
 
 
 class Name(BaseModel):
@@ -78,11 +84,19 @@ class Request(BaseModel):
     id: str = Field(min_length=4, max_length=40)
     at: str
     about: About
-    what: Literal["confirm", "reject", "update", "resize"]
-    of: List[Name] = Field(min_length=1, max_length=20000)
+    what: Literal["confirm", "reject", "update", "resize", "create"]
+    of: List[Name] = Field(max_length=20000)  # none with `create`
+    made: Optional[int] = None  # only with `create`
     cited: Optional[Cited] = None
     passage: Optional[Passage] = None
     withdrawn: bool = False
+
+
+def _whole(r: Request) -> bool:
+    """Whether a request has what it needs."""
+    if r.what == "create":
+        return bool(r.cited and r.passage and r.made) and not r.of
+    return bool(r.of) and (r.what != "update" or bool(r.cited)) and (r.what != "resize" or bool(r.passage) and len(r.of) == 1)
 
 
 def understood(said: Any) -> Row:
@@ -93,7 +107,7 @@ def understood(said: Any) -> Row:
         if said.get("format") != FORMAT:
             raise ValueError
         requests = [Request.model_validate(r) for r in said["requests"]]
-        if any(r.what == "update" and not r.cited or r.what == "resize" and (not r.passage or len(r.of) > 1) for r in requests):
+        if not all(map(_whole, requests)):
             raise ValueError
     except (ValidationError, ValueError):
         raise ValueError("As correções do tablet são de outra versão do leitor. Atualize-o, ou o Cotejo.") from None
@@ -202,7 +216,7 @@ def _target(conn: sqlite3.Connection, cited: Cited) -> Row:
 
 def _already(request: Request, target: Row, row: Row) -> bool:
     """Whether it is already here, by the hand of the user, what the request wants."""
-    if request.passage:
+    if request.what == "resize":
         return row["quote_passage"] == request.passage.text
     if not row["review"]:
         return False
@@ -212,11 +226,25 @@ def _already(request: Request, target: Row, row: Row) -> bool:
 
 
 class _Plan:
-    """What there is to do for a request: `fits` are the citations as the tablet had them, `changed` those that are not any more, `missing` how many are not here."""
+    """
+    What there is to do for a request: `fits` are the citations as the tablet had them, `changed` those that are not any more, `missing` how many
+    are not here. `before` are the numbers here of a citation made in the tablet and changed there, if it could not be undone, and `leaving` of
+    those that are about to be.
+    """
 
-    def __init__(self, conn: sqlite3.Connection, request: Request, work: _Work):
+    def __init__(self, conn: sqlite3.Connection, request: Request, work: _Work, before: Set[int], leaving: Set[int]):
         self.request, self.fits, self.changed, self.missing = request, [], [], 0  # type: Request, List[Row], List[Row], int
         self.target = _target(conn, request.cited) if request.cited else {}
+        if request.what == "create":
+            same = [r for r in work.rows if r["id"] not in leaving and r["quote_passage"] == request.passage.text and all(r[k] == v for k, v in self.target.items())]
+            if not same and before:
+                self.changed = [r for r in work.rows if r["id"] in before]
+                self.missing = int(not self.changed)
+            elif not any(r["review"] for r in same):  # the program may have found it meanwhile, and then it is only right
+                self.fits = same[:1]
+            self.stuck = bool(self.changed or self.missing)
+            self.nothing = any(r["review"] for r in same)
+            return
         for name in request.of:
             row, same = work.find(name, request.passage)
             if not row:
@@ -226,8 +254,14 @@ class _Plan:
         self.stuck = bool(self.changed or self.missing)
         self.nothing = not self.stuck and not self.fits
 
-    def carry_out(self, conn: sqlite3.Connection, rows: Sequence[Row]) -> int:
+    def carry_out(self, conn: sqlite3.Connection, work_id: int, rows: Sequence[Row]) -> int:
         """Gives the number of the edit."""
+        if self.request.what == "create":
+            passage = self.request.passage
+            where = passage.start, passage.end, passage.text, self.target
+            if rows and self.fits:
+                return corrections.confirm(conn, rows[0]["id"])["edit_id"]
+            return (corrections.update_as(conn, rows[0]["id"], *where) if rows else corrections.create_as(conn, work_id, *where))["edit_id"]
         first, also = rows[0]["id"], [r["id"] for r in rows[1:]]
         if self.request.what == "reject":
             return corrections.reject(conn, first, also)["edit_id"]
@@ -266,16 +300,31 @@ def _keep(conn: sqlite3.Connection, request: Request, work_id: int, outcome: str
     )
 
 
+def _made_by(conn: sqlite3.Connection, old: Optional[Row]) -> Set[int]:
+    """The numbers of the citations that a request left here, if it is still in force; they may have been corrected or rejected later."""
+    if not old or not old["edit_id"] or old["undone"]:
+        return set()
+    return {r["id"] for r in json.loads(conn.execute("SELECT after_json FROM citation_edits WHERE id = ?", (old["edit_id"],)).fetchone()[0])}
+
+
 Pending = Tuple[Request, Optional[int], str, Optional[_Plan], str]
 
 
 def _pending(conn: sqlite3.Connection, said: Sequence[Row]) -> List[Pending]:
     """The requests not dealt with, in the order to carry them out: what was taken back goes first, as something else may have been said of the same citation."""
     kept, works, open_, found = _kept(conn), _works(conn), {}, []  # type: Dict[str, Row], List[Row], Dict[int, _Work], List[Pending]
+    again = {r["made"] for r in said if r["what"] == "create" and not r["withdrawn"] and not kept.get(r["id"], {}).get("outcome")}
+    before: Dict[int, Set[int]] = {}  # by `made`
+    leaving: Set[int] = set()
     for request in sorted((Request.model_validate(r) for r in said), key=lambda r: (not r.withdrawn, r.what != "resize", r.at)):  # a passage before its citation is rejected
         old = kept.get(request.id)
         problem = old["problem"] if old else ""
         if request.withdrawn:
+            ids = _made_by(conn, old) if request.what == "create" else set()
+            if ids and request.made in again and (problem or old["outcome"] != "applied"):  # it could not be undone: the user chooses in the other request
+                before.setdefault(request.made, set()).update(ids)
+                continue
+            leaving |= ids
             if old and old["outcome"] == "applied" and not old["undone"]:
                 found.append((request, old["work_id"], "undo", None, problem))
             elif not old or old["outcome"] != "withdrawn":
@@ -290,7 +339,7 @@ def _pending(conn: sqlite3.Connection, said: Sequence[Row]) -> List[Pending]:
             continue
         if work_id not in open_:
             open_[work_id] = _Work(conn, work_id)
-        plan = _Plan(conn, request, open_[work_id])
+        plan = _Plan(conn, request, open_[work_id], before.get(request.made, set()), leaving)
         found.append((request, work_id, "forget" if plan.nothing else "choose" if plan.stuck else "ready", plan, problem))
     return found
 
@@ -305,9 +354,9 @@ def _take_back(conn: sqlite3.Connection, request: Request, edit_id: int) -> None
         corrections.undo(conn, edit_id)
     except corrections.CorrectionError:
         edit = conn.execute("SELECT before_json, undone FROM citation_edits WHERE id = ?", (edit_id,)).fetchone()
-        was = json.loads(edit["before_json"])[0]
+        was = next(iter(json.loads(edit["before_json"])), {"id": 0})
         row = conn.execute("SELECT quote_passage FROM citation_events WHERE id = ?", (was["id"],)).fetchone()
-        if edit["undone"] or not request.passage or not row or row["quote_passage"] != request.passage.text or not was["start_page"]:
+        if edit["undone"] or request.what != "resize" or not row or row["quote_passage"] != request.passage.text or not was["start_page"]:
             raise
         corrections.resize_as(conn, was["id"], (was["start_page"], was["start_pos"]), (was["end_page"], was["end_pos"]), was["quote_passage"])
 
@@ -324,10 +373,14 @@ def status(conn: sqlite3.Connection, said: Row) -> Row:
     for request, work_id, state, plan, problem in _pending(conn, said["requests"]):
         if state == "forget":
             continue
-        name = request.of[0]
+        if request.what == "create":
+            of = {"page_num": request.passage.end[0], "printed_page": request.passage.printed, "review": "", "quote_passage": request.passage.text}
+        else:
+            name = request.of[0]
+            of = {"page_num": name.page, "printed_page": name.printed, "review": name.review, "quote_passage": name.quote}
         items.append({
-            "id": request.id, "state": "choose" if problem else state, "problem": problem, "withdrawn": request.withdrawn, "what": request.what, "work_id": work_id, "book": request.about.title, "count": len(request.of),
-            "was": {**name.cited.model_dump(include={"author", "title", "year", "kind"}), "page_num": name.page, "printed_page": name.printed, "review": name.review, "quote_passage": name.quote},
+            "id": request.id, "state": "choose" if problem else state, "problem": problem, "withdrawn": request.withdrawn, "what": request.what, "work_id": work_id, "book": request.about.title, "count": len(request.of) or 1,
+            "was": {**(request.cited if request.what == "create" else name.cited).model_dump(include={"author", "title", "year", "kind"}), **of},
             "cited": request.cited.model_dump(include={"author", "title", "year", "kind"}) if request.cited else None,
             "passage": request.passage.model_dump(include={"was", "text"}) if request.passage else None,
             "fits": len(plan.fits) if plan else 0, "missing": plan.missing if plan else 0,
@@ -341,8 +394,8 @@ def status(conn: sqlite3.Connection, said: Row) -> Row:
     ):
         before, after = json.loads(r["before_json"]), json.loads(r["after_json"])
         done.append({
-            **{k: r[k] for k in ("id", "at", "edit_id", "work_id", "book")}, "what": r["action"], "count": len(before),
-            "event_id": after[0]["id"] if after else None, "was": _row(before[0]), "now": _row(after[0]) if after else None,
+            **{k: r[k] for k in ("id", "at", "edit_id", "work_id", "book")}, "what": r["action"], "count": len(before) or 1,
+            "event_id": after[0]["id"] if after else None, "was": _row((before or after)[0]), "now": _row(after[0]) if after else None,
         })
     return {"at": said["at"], "items": items, "done": done}
 
@@ -366,7 +419,7 @@ def _try(conn: sqlite3.Connection, pending: Pending, rows: Sequence[Row]) -> boo
             _take_back(conn, request, conn.execute("SELECT edit_id FROM tablet_requests WHERE id = ?", (request.id,)).fetchone()[0])
             _keep(conn, request, work_id, "withdrawn")
         else:
-            _keep(conn, request, work_id, "applied", plan.carry_out(conn, rows))
+            _keep(conn, request, work_id, "applied", plan.carry_out(conn, work_id, rows))
     except corrections.CorrectionError as e:
         conn.execute("ROLLBACK TO request")
         _keep(conn, request, work_id, "applied" if state == "undo" else "", problem=str(e))
@@ -403,7 +456,11 @@ def choose(conn: sqlite3.Connection, said: Row, request_id: str, side: str) -> N
     rows = plan.fits + (plan.changed if side == "tablet" else []) if plan else []
     if side == "here" and (state != "choose" or not rows):
         _keep(conn, request, work_id, "withdrawn" if state == "undo" else "refused")
-    elif state != "undo" and not rows:
+    elif state != "undo" and not rows and request.what != "create":
         raise corrections.CorrectionError("A citação não está mais aqui: não há o que corrigir.")
     elif not _try(conn, pending, rows):
         raise corrections.CorrectionError(conn.execute("SELECT problem FROM tablet_requests WHERE id = ?", (request.id,)).fetchone()[0])
+    if request.what == "create" and not request.withdrawn:  # what it was before is settled with it
+        for other in map(Request.model_validate, said["requests"]):
+            if other.withdrawn and other.what == "create" and other.made == request.made and (old := _kept(conn).get(other.id)) and old["outcome"] == "applied" and not old["undone"]:
+                _keep(conn, other, work_id, "withdrawn")

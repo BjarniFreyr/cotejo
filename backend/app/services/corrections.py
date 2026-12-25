@@ -276,11 +276,24 @@ def resize(conn: sqlite3.Connection, event_id: int, document_id: int, start: Pos
 
 def resize_as(conn: sqlite3.Connection, event_id: int, start: Position, end: Position, quote: str) -> Row:
     """The same, by somebody who had another copy of the text: the passage is where it says `quote`, near that place."""
-    row = get(conn, event_id)
-    row = _Finder(conn).settle({**row, "start_page": start[0], "start_pos": start[1], "end_page": end[0], "end_pos": end[1], "page_num": end[0], "quote_passage": quote})
-    if not row["start_page"]:
+    where = _where(conn, get(conn, event_id), start, end, quote)
+    if not where:
         raise CorrectionError("Não encontrei este trecho no texto do livro. Mude-o aqui, no Leitor.")
-    return resize(conn, event_id, row["document_id"], (row["start_page"], row["start_pos"]), (row["end_page"], row["end_pos"]))
+    return resize(conn, event_id, *where)
+
+
+def _where(conn: sqlite3.Connection, row: Row, start: Position, end: Position, quote: str) -> Optional[Tuple[int, Position, Position]]:
+    """The document and the place where a passage is, for somebody who had another copy of the text. `row` says of which work and document."""
+    row = _Finder(conn).settle({**row, "start_page": start[0], "start_pos": start[1], "end_page": end[0], "end_pos": end[1], "page_num": end[0], "quote_passage": quote})
+    return (row["document_id"], (row["start_page"], row["start_pos"]), (row["end_page"], row["end_pos"])) if row["start_page"] else None
+
+
+def update_as(conn: sqlite3.Connection, event_id: int, start: Position, end: Position, quote: str, fields: Row) -> Row:
+    """The work and the passage of a citation in one correction, the passage as in `resize_as`."""
+    where = _where(conn, get(conn, event_id), start, end, quote)
+    if not where:
+        raise CorrectionError("Não encontrei este trecho no texto do livro. Mude-o aqui, no Leitor.")
+    return update(conn, event_id, {**fields, **_place(conn, *where)})
 
 
 def split(conn: sqlite3.Connection, event_id: int, at: Optional[Position] = None) -> Row:
@@ -339,6 +352,15 @@ def create(conn: sqlite3.Connection, work_id: int, document_id: int, start: Posi
         "origins_json": json.dumps([{"page": end[0], "pos": end[1], "note": note["number"] if note else "", "raw": ""}]),
     }
     return _change(conn, work_id, "create", [], [row])
+
+
+def create_as(conn: sqlite3.Connection, work_id: int, start: Position, end: Position, quote: str, fields: Row) -> Row:
+    """The same, by somebody who had another copy of the text, as in `resize_as`. It goes in the main file of the work."""
+    main = conn.execute("SELECT id FROM documents WHERE work_id = ? AND is_main = 1", (work_id,)).fetchone()
+    where = main and _where(conn, {"citing_work_id": work_id, "document_id": main["id"], "note_id": None, "note_text": ""}, start, end, quote)
+    if not where:
+        raise CorrectionError("Não encontrei este trecho no texto do livro. Crie a citação aqui, no Leitor.")
+    return create(conn, work_id, *where, fields)
 
 
 def create_from_note(conn: sqlite3.Connection, work_id: int, note_id: int, raw: str, fields: Row, how: str = "criada por você") -> Row:

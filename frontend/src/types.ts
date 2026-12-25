@@ -355,7 +355,7 @@ interface AskedCited { author: string; title: string; year: number; kind: string
 type AskedCitation = AskedCited & { page_num: number; printed_page: string; review: Citation['review']; quote_passage: string };
 /** A correction asked in the tablet: `ready` to be made, to `undo` as it was taken back there, to `choose` as the citation is not as it was, or of a book that is `nowhere` here. */
 export interface AskedItem {
-  id: string; state: 'ready' | 'undo' | 'choose' | 'nowhere'; problem: string; withdrawn: boolean; what: 'confirm' | 'reject' | 'update' | 'resize'; /** Of `resize`: what the passage said, and what it says now. */ passage: { was: string; text: string } | null;
+  id: string; state: 'ready' | 'undo' | 'choose' | 'nowhere'; problem: string; withdrawn: boolean; what: 'confirm' | 'reject' | 'update' | 'resize' | 'create'; /** Of `resize`: what the passage said, and what it says now; of `create`, `was` is empty. */ passage: { was: string; text: string } | null;
   work_id: number | null; book: string; event_id: number | null;
   /** How many citations it is about, how many are as they were, how many are not here any more, and how many changed, with the first of them. */
   count: number; fits: number; missing: number; changed_count: number; changed: (AskedCitation & { id: number })[];

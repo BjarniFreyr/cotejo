@@ -42,6 +42,7 @@ function Moved({ was, text }: { was: string; text: string }) {
 /** What was asked, in words. */
 function What({ what, count, was, cited }: { what: AskedItem['what']; count: number; was: AskedItem['was']; cited: Parameters<typeof work>[0] | null }) {
   const many = count > 1 ? tr`, em ${times(count)}` : '';
+  if (what === 'create') return <><b>{tr`Citação nova:`}</b> {work(was)}</>;
   if (what === 'resize') return <><b>{tr`Trecho mudado:`}</b> {work(was)}</>;
   if (what === 'reject') return <><b>{tr`Não é citação${many}:`}</b> <s>{work(was)}</s></>;
   if (what === 'confirm' || !cited) return <><b>{tr`Confirmada:`}</b> {work(was)}</>;
@@ -52,6 +53,7 @@ function What({ what, count, was, cited }: { what: AskedItem['what']; count: num
 function why(i: AskedItem) {
   if (i.problem) return i.problem;
   if (i.state === 'nowhere') return tr`Este livro não está no acervo. O pedido fica aqui até o livro voltar, ou até você voltar atrás no tablet.`;
+  if (i.what === 'create') return i.missing ? tr`Esta citação veio do tablet e mudou lá, mas você a tirou aqui.` : tr`Esta citação veio do tablet e mudou lá, mas você também a corrigiu aqui.`;
   if (i.count === 1) return i.missing ? tr`Não encontrei mais esta citação: a obra pode ter sido lida de novo, ou você a tirou aqui.` : i.passage ? tr`O trecho desta citação mudou aqui depois que o pacote foi feito.` : tr`Esta citação mudou aqui depois que o pacote foi feito.`;
   return `${[i.changed_count && tr`${times(i.changed_count)} ${i.changed_count === 1 ? tr`mudou` : tr`mudaram`} aqui`, i.missing && tr`${times(i.missing)} não ${i.missing === 1 ? tr`está` : tr`estão`} mais aqui`].filter(Boolean).join(tr`, e `)}. ${i.fits ? `${times(i.fits)} ${i.fits === 1 ? tr`continua como estava` : tr`continuam como estavam`}.` : ''}`;
 }
@@ -84,7 +86,7 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
     <>
       <p className="text-xs text-muted"><Link of={i.work_id} id={i.event_id}>{i.book}, {pageLabel(i.was)}</Link></p>
       <p className="break-words">{i.withdrawn && tr`Você voltou atrás no tablet, e isto será desfeito aqui. `}<What {...i} /></p>
-      {i.passage && (i.withdrawn ? <Moved was={i.passage.text} text={i.passage.was} /> : <Moved {...i.passage} />)}
+      {i.passage && (i.what === 'create' ? <p className="quote break-words">{i.passage.text}</p> : i.withdrawn ? <Moved was={i.passage.text} text={i.passage.was} /> : <Moved {...i.passage} />)}
     </>
   );
 
@@ -97,7 +99,7 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
         </label>
         {ready.length > 0 && <button className="btn btn-primary" disabled={busy} onClick={() => act(api.applyTabletRequests)}>{ready.length === 1 ? tr`Aplicar` : tr`Aplicar os ${ready.length}`}</button>}
       </div>
-      <p className="text-xs text-muted mt-1">{!data.items.length ? tr`Nada para aplicar. O que você confirmar, recusar ou corrigir nas citações, no tablet, vem quando você clica em Sincronizar.` : tr`O tablet enviou em ${at(data.at)}. Nada muda até você aplicar ou sincronizar, e depois dá para desfazer.`}</p>
+      <p className="text-xs text-muted mt-1">{!data.items.length ? tr`Nada para aplicar. O que você criar, confirmar, recusar ou corrigir nas citações, no tablet, vem quando você clica em Sincronizar.` : tr`O tablet enviou em ${at(data.at)}. Nada muda até você aplicar ou sincronizar, e depois dá para desfazer.`}</p>
       <ErrorNote>{problem}</ErrorNote>
       {note && <p role="status" className="mt-2 text-xs">{note}</p>}
 
@@ -110,7 +112,7 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
           {i.changed.map((c) => <p key={c.id} className="text-xs text-muted break-words">{tr`Aqui:`} <Link of={i.work_id} id={c.id}>{pageLabel(c)}</Link>, {work(c)}, {REVIEW[c.review]}{i.passage && <span className="quote block">{c.quote_passage}</span>}</p>)}
           {i.state !== 'nowhere' && (
             <div className="flex flex-wrap gap-2 pt-1">
-              {(i.fits + i.changed_count > 0 || i.problem) && <button className="btn" disabled={busy} onClick={() => act(() => api.chooseTabletRequest(i.id, 'tablet'))}>{i.problem ? tr`Tentar de novo` : tr`Fazer como no tablet`}</button>}
+              {(i.fits + i.changed_count > 0 || i.what === 'create' || i.problem) && <button className="btn" disabled={busy} onClick={() => act(() => api.chooseTabletRequest(i.id, 'tablet'))}>{i.problem ? tr`Tentar de novo` : tr`Fazer como no tablet`}</button>}
               <button className="btn" disabled={busy} onClick={() => act(() => api.chooseTabletRequest(i.id, 'here'))}>{!i.problem && i.fits > 0 ? tr`Só nas que não mudaram` : i.changed_count || i.problem ? tr`Deixar como está aqui` : tr`Descartar o pedido`}</button>
             </div>
           )}
@@ -128,6 +130,7 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
               <div className="flex-1 min-w-0">
                 <p className="text-xs text-muted"><Link of={d.work_id} id={d.event_id}>{d.book}, {pageLabel(d.was)}</Link></p>
                 <p className="break-words"><What what={d.what} count={d.count} was={d.was} cited={d.now} /></p>
+                {d.what === 'create' && d.now && <p className="quote break-words">{d.now.quote_passage}</p>}
                 {d.what === 'resize' && d.now && <Moved was={d.was.quote_passage} text={d.now.quote_passage} />}
               </div>
               <button className="btn" disabled={busy} onClick={() => act(async () => { await api.undoCorrection(d.edit_id); return api.tabletRequests(); })}>{tr`Desfazer`}</button>
