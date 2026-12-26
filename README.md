@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/cotejo.jpg" alt="Cotejo: the Reader, with the citations marked in the text beside the note of each, and over it the codes, the library network and the map of a book"></p>
 
-A workbench for reading and citation analysis, made for research in history. It reads the books and articles of your library, extracts whom each one cites, on what page and in what passage, and helps turn that into an argument. It runs on your own computer, without AI, and the interface is in **English** or **Brazilian Portuguese**.
+A workbench for reading and citation analysis, made for research in history. It reads the books and articles of your library, extracts whom each one cites, on what page and in what passage, and helps turn that into an argument. It runs on your own computer and works without AI, and the interface is in **English** or **Brazilian Portuguese**.
 
 *Cotejo* is Portuguese for setting texts side by side to compare them.
 
@@ -60,7 +60,7 @@ Two screens depend on other programs by the author. Without them, the screens sa
 
 - The code began as [qqap/stacks-referee](https://github.com/qqap/stacks-referee), under the MIT licence, and still uses part of it. The first commits of this repository are those of the original project.
 - The idea comes from Stacks and The Referee, by Evgeny Morozov, who has no connection with this project.
-- It was developed with [Claude Code](https://claude.com/claude-code).
+- The author decided what the program should do, and used it in their own research. Apart from what comes from the original project, the code was written by AI, with [Claude Code](https://claude.com/claude-code), from Anthropic.
 
 ## Licence
 
